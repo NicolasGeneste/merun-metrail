@@ -290,7 +290,7 @@ function readFitField(view, pos, baseType, size, littleEndian) {
    (donnees, ressenti + mood, pourquoi), plan adaptatif, onglet Objectif (temps, regularite,
    volume, cycles), onglet Profil (radar 6 axes, confiance), visuel "Ma semaine" partageable.
    ================================================================ */
-const APP_VERSION = 'v4.19.1';
+const APP_VERSION = 'v4.20.0';
 const STORE = 'merun_v3';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -435,7 +435,7 @@ function realWeek(w){
   return {km, dur};
 }
 function curWeek(){ const t=todayIso(); const w = PLAN.find(w => t >= w.start && t <= weekEnd(w)); return w || (t < PLAN[0].start ? PLAN[0] : PLAN[PLAN.length-1]); }
-function nextSession(){ const t=todayIso(); return ALL.find(s => s.date >= t && !isDone(s)) || ALL.find(s => !isDone(s)) || ALL[ALL.length-1]; }
+function nextSession(){ const t=todayIso(), ok = s => !isDone(s) && !skipOf(s); return ALL.find(s => s.date >= t && ok(s)) || ALL.find(ok) || ALL[ALL.length-1]; }
 const doneKm = () => OFF.reduce((a,w)=>a+realWeek(w).km, 0);
 let TOTAL_KM = OFF.reduce((a,w)=>a+w.sessions.reduce((x,s)=>x+s.km,0),0);
 const MILES = [
@@ -447,7 +447,10 @@ const MILES = [
 function calcMiles(){ let cum=0; const cut={'10k':8,'semi':22,'mara':26}; OFF.forEach(w=>{ cum+=w.km; for(const m of MILES) if(cut[m.k]===w.num) m.frac=cum/TOTAL_KM; }); }
 calcMiles();
 /* Seances passees sans retour (7 derniers jours) */
-const pending = () => { const t=todayIso(), lim=addDays(t,-7); return ALL.filter(s => s.date < t && s.date >= lim && !isDone(s) && s.week > PRE); };
+const pending = () => { const t=todayIso(), lim=addDays(t,-7); return ALL.filter(s => s.date < t && s.date >= lim && !isDone(s) && !skipOf(s) && s.week > PRE); };
+/* v4.20 : seance non faite declaree (maladie, douleur, temps, autre). S.skip = {code: {r, at}} */
+const SKIP_R = {maladie:'Malade', douleur:'Douleur / blessure', temps:'Pas le temps', autre:'Autre raison'};
+const skipOf = s => (S.skip||{})[s.code] || null;
 const MOOD = ['À plat','Fatigué','Correct','Bien','Au top'];
 
 /* ---------------- Accueil ---------------- */
@@ -469,6 +472,7 @@ function Home(){
     ${pend.length ? `<button class="card row" style="text-align:left;border:2px solid ${C.orange}" onclick="startFlow('${pend[pend.length-1].code}')">
       <span class="dot" style="background:${C.orange}">${ico('check',20)}</span><span style="flex:1;min-width:0"><span class="mono" style="color:${C.orange};display:block">Retour attendu</span>
       <span style="font-weight:700;display:block">${esc(pend[pend.length-1].title)} · ${DOW[pend[pend.length-1].day]} ${shortDate(pend[pend.length-1].date)}</span><span class="muted" style="font-size:12.5px">Comment ça s'est passé ? Ton retour ajuste le plan.</span></span>${ico('next')}</button>` : ''}
+    ${pend.length ? `<button class="muted" style="font-size:13px;text-align:left;padding:0 4px;text-decoration:underline" onclick="V.sk={code:'${pend[pend.length-1].code}',r:null,all:${pend.length>1}};openLayer('skip',{code:'${pend[pend.length-1].code}'})">Pas faite ? Malade, pas le temps… déclare-le</button>` : ''}
     ${adj ? adjBanner(adj) : ''}
     ${expressCard()}
     ${new Date().getHours()>=17 ? nightCard(true) : ''}
@@ -528,6 +532,7 @@ function Plan(){
     </div>
     ${adj ? adjBanner(adj) : ''}
     ${wkOpen(w) && !far ? `<button class="card row" style="text-align:left;border:2px solid ${S.wk[w.num]?C.teal:C.surface2}" onclick="wkOpenSet(${w.num})"><span class="kdot" style="background:${C.teal}">${ico('edit',20)}</span><span style="flex:1;min-width:0"><span style="font-weight:800;display:block">Ajuster ma semaine</span><span class="muted" style="font-size:12.5px">${wkSummary(w)||'Sorties en plus ou en moins, intensité'}</span></span>${ico('next',18)}</button>` : ''}
+    ${(() => { const t = todayIso(), miss = w.sessions.filter(x => !isDone(x) && !skipOf(x) && x.date <= t); return miss.length && !far ? `<button class="card row" style="text-align:left" onclick="V.sk={code:'${miss[0].code}',r:'maladie',all:true};openLayer('skip',{code:'${miss[0].code}'})"><span class="kdot" style="background:${C.pink}">${ico('close',20)}</span><span style="flex:1;min-width:0"><span style="font-weight:800;display:block">Séances pas faites ?</span><span class="muted" style="font-size:12.5px">Malade, blessé, pas le temps : déclare-le, le plan s'adapte</span></span>${ico('next',18)}</button>` : ''; })()}
     ${wkOpen(w) && !far ? `<button class="card row" style="text-align:left" onclick="xsOpen(${w.num})"><span class="kdot" style="background:${C.orange}">${ico('arrow',20)}</span><span style="flex:1;min-width:0"><span style="font-weight:800;display:block">Ajouter une sortie</span><span class="muted" style="font-size:12.5px">Un footing EF en plus, avec des amis par exemple</span></span>${ico('next',18)}</button>` : ''}
     ${(() => { const ex = S.acts.map((a,i)=>[a,i]).filter(([a]) => !a.code && inWeek(a.date, w) && a.km > 1 && !w.sessions.some(s => s.date===a.date && !isDone(s))); return ex.length ? `<div class="card"><div class="mono muted">Hors plan</div>${ex.map(([a,i]) => `<div class="row" style="justify-content:space-between;gap:8px;margin-top:10px"><span style="font-size:13.5px;min-width:0"><b>${DOW[WDAYS[(d8(a.date).getDay()+6)%7]]} ${shortDate(a.date)}</b> · ${fmtN(a.km)} km${a.dur?' · '+fmtHMS(a.dur):''}${a.hr?' · FC '+a.hr:''}</span><button class="pill" style="flex:none;background:${C.surface2};font-size:12px;padding:8px 11px" onclick="xsAttach(${i})">Sortie en plus</button></div>`).join('')}<p class="muted" style="font-size:11.5px;margin-top:8px">Déjà comptées dans les km de la semaine. « Sortie en plus » les range dans ta semaine pour que tu puisses donner ton ressenti.</p></div>` : ''; })()}
     ${far ? `<div class="card"><div class="row" style="justify-content:space-between"><span style="font-weight:800">Semaine provisoire</span><span class="mono muted" style="font-size:10.5px">${w.sessions.length} séances</span></div>
@@ -552,7 +557,7 @@ function sessCard(s, i, n){
   const xs = sxState(s), nx = sxNext(s);
   return `<button class="scard" onclick="openS('${s.code}')" style="${nx?'box-shadow:inset 0 0 0 2px '+C.teal:''}">
     <div class="row" style="gap:12px;align-items:center">
-      <span style="flex:1;min-width:0"><span class="row" style="gap:8px;flex-wrap:wrap">${isKey(s)?`<span class="badge key">Séance clé</span>`:''}${nx?`<span class="badge" style="background:rgba(0,212,184,.16);color:${C.teal}">Prochaine</span>`:''}<span class="muted" style="font-size:12px">Séance ${i}/${n} · ${DOW[s.day]} ${shortDate(s.date)}</span></span>
+      <span style="flex:1;min-width:0"><span class="row" style="gap:8px;flex-wrap:wrap">${isKey(s)?`<span class="badge key">Séance clé</span>`:''}${nx?`<span class="badge" style="background:rgba(0,212,184,.16);color:${C.teal}">Prochaine</span>`:''}${skipOf(s)?`<span class="badge" style="background:rgba(255,77,141,.16);color:${C.pink}">${SKIP_R[skipOf(s).r]}</span>`:''}<span class="muted" style="font-size:12px">Séance ${i}/${n} · ${DOW[s.day]} ${shortDate(s.date)}</span></span>
         <span style="display:block;font-size:16.5px;font-weight:800;margin-top:4px">${xs==='done'?`<span style="color:${C.teal}">✓ </span>`:xs==='miss'?`<span style="color:${C.pink}">✗ </span>`:''}${esc(s.title)}</span></span>
       ${sessHex(s, xs, 54)}</div>
     ${(()=>{ const a = isDone(s) && actOf(s.code), dur = a && a.dur ? a.dur : sessDur(s), km = a && a.km ? a.km : kmOf(s);
@@ -609,6 +614,7 @@ function Detail({code}){
         <div class="row" style="gap:8px;margin-top:12px"><button class="pill" style="background:rgba(10,14,20,.15);flex:1" onclick="startFlow('${code}')">Modifier mon retour</button><button class="pill" style="background:rgba(10,14,20,.15)" onclick="undo('${code}')">Annuler</button></div></div>`
     : `<button class="pill" style="background:${C.text};color:${C.bg};padding:17px;font-size:15px" onclick="startFlow('${code}')">Valider ma séance</button>`}
     ${!isDone(s) && !frozen(s) && !s.xs && weekEnd(PLAN[s.week-1]) >= todayIso() ? `<button class="pill" style="background:${C.surface};padding:14px" onclick="mvOpen('${code}')">${s.movedFrom?'Déplacée (prévue '+shortDate(s.movedFrom)+') · changer':'Déplacer la séance'}</button>` : ''}
+    ${!isDone(s) && s.date <= addDays(todayIso(),7) ? (skipOf(s) ? `<button class="pill" style="background:${C.surface};padding:14px" onclick="skipUndo('${code}')">Non faite (${SKIP_R[skipOf(s).r].toLowerCase()}) · annuler</button>` : `<button class="pill" style="background:${C.surface};padding:14px" onclick="openLayer('skip',{code:'${code}'})">Je ne l'ai pas faite</button>`) : ''}
     ${s.xs ? `<button class="pill" style="background:${C.surface};color:${C.pink};padding:14px" onclick="xsDel('${code}')">Retirer cette sortie en plus</button>` : ''}
     ${ivDetailBlock(s)}
     ${ivCode() ? '' : `<button class="pill" style="background:${C.surface};padding:16px" onclick="exportOne('${code}')">Envoyer au Garmin (.fit)</button>`}
@@ -1448,6 +1454,34 @@ function hexLattice(L, box, each){
     for (let c=c0; c<=c1; c++) each(L.ox+(c*HX_W+off)*s, y); }
 }
 window.openWeek = n => { V.week = n; go('plan'); window.scrollTo && window.scrollTo(0,0); };
+
+/* v4.20 : declarer une ou plusieurs seances non faites. Maladie ou douleur : 7 jours a 70 % a partir de demain
+   (meme regle que le retour "difficile : maladie"). Les seances futures declarees sont retirees de la montre. */
+window.skipPick = (k,v) => { V.sk[k] = v; render(); };
+window.skipSave = () => { const c = V.sk, t = todayIso(), base = ALL.find(x => x.code === c.code); if (!base || !c.r) return toast('Choisis une raison');
+  const w = PLAN[base.week-1], list = c.all ? w.sessions.filter(x => !isDone(x) && !skipOf(x) && (x.date <= t || c.r === 'maladie' || c.r === 'douleur')) : [base];
+  S.skip = S.skip || {}; list.forEach(x => { S.skip[x.code] = {r:c.r, at:t}; });
+  let msg = list.length > 1 ? `✓ ${list.length} séances marquées non faites` : '✓ Séance marquée non faite';
+  if ((c.r === 'maladie' || c.r === 'douleur') && !S.adj.some(a => !a.off && a.why.startsWith('Déclaré') && a.to >= addDays(t,1))){
+    addAdj(addDays(t,1), 7, .7, c.r === 'maladie' ? 'Déclaré : malade' : 'Déclaré : douleur'); msg += ' · 7 jours à 70 %'; }
+  applyWeekPrefs(); save(); closeLayer(); toast(msg);
+  if (ivCode()){ const fut = list.filter(x => x.date >= t); if (fut.length){ const st = ivState(), ids = []; st.skip = st.skip || {};
+    fut.forEach(x => { st.skip[x.code] = true; if (st.sent[x.code]){ ids.push(st.sent[x.code].id); delete st.sent[x.code]; } }); save();
+    if (ids.length) ivRun('del', async () => { await ivCall('delete', {ids}); save(); }).then(() => ivSyncNow()); else ivSyncNow(); } else ivSyncNow(); } };
+window.skipUndo = code => { if (S.skip) delete S.skip[code]; if (ivCode()){ const st = ivState(); if (st.skip) delete st.skip[code]; } save(); render(); toast('Séance remise au plan'); };
+function Skip(l){
+  const s = ALL.find(x => x.code === l.code); if (!s) return '';
+  if (!V.sk || V.sk.code !== s.code) V.sk = {code:s.code, r:null, all:false};
+  const c = V.sk, w = PLAN[s.week-1], t = todayIso(), others = w.sessions.filter(x => x.code !== s.code && !isDone(x) && !skipOf(x));
+  const chip = (on, lab, js) => `<button class="pill" style="padding:10px 14px;font-size:13.5px;background:${on?C.teal:C.surface2};color:${on?C.bg:'inherit'}" onclick="${js}">${lab}</button>`;
+  const ill = c.r === 'maladie' || c.r === 'douleur';
+  return `<div class="pad">${head('Séance non faite', esc(s.title)+' · '+DOW[s.day]+' '+shortDate(s.date))}
+    <div class="card"><div class="mono muted">Pourquoi ?</div><div class="row" style="gap:8px;flex-wrap:wrap;margin-top:10px">${Object.entries(SKIP_R).map(([k,v]) => chip(c.r===k, v, `skipPick('r','${k}')`)).join('')}</div></div>
+    ${others.length ? `<div class="card"><div class="row" style="justify-content:space-between;gap:10px"><span style="font-size:13.5px"><b>Toute la semaine</b><span class="muted" style="display:block;font-size:12px">${ill?'Aussi les séances restantes : ':'Aussi les séances passées non faites : '}${others.filter(x => ill || x.date <= t).map(x => esc(x.title)).join(', ') || 'aucune'}</span></span>${chip(c.all, c.all?'Oui':'Non', `skipPick('all',${!c.all})`)}</div></div>` : ''}
+    ${ill ? `<p style="font-size:12.5px;color:${C.amber}">Tes 7 prochains jours passeront à 70 % du volume, à partir de demain. Reprends en EF seulement, après 24 h sans fièvre. Je ne suis pas médecin : consulte si ça dure.</p>` : ''}
+    <button class="pill" style="background:${C.orange};color:${C.bg};padding:16px" onclick="skipSave()">Valider</button>
+    <p class="muted" style="font-size:11.5px">La séance n'est pas comptée comme faite, mais elle ne te sera plus demandée. Tu peux annuler depuis son détail.</p></div>`;
+}
 function hexTrailSVG(area, box, id='hx'){
   const L = hexLayout(area), s = L.s;
   let out = `<defs><filter id="${id}g" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="${(s*.28).toFixed(1)}" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>`;
@@ -2376,7 +2410,8 @@ function bilanText(w){
         if (fb.reasons && fb.reasons.length) bits.push('raisons : '+fb.reasons.map(x=>RLABEL[x]||x).join(', ')); if (fb.chrono) bits.push('chrono '+fmtHMS(fb.chrono));
         if (fb.note) bits.push(`« ${fb.note} »`); }
       line += ' → faite : ' + (bits.join(', ') || 'sans données');
-    } else line += s.date < t ? ' → non faite' : ' → à venir';
+    } else if (skipOf(s)) line += ' → non faite (' + SKIP_R[skipOf(s).r].toLowerCase() + ')';
+    else line += s.date < t ? ' → non faite' : ' → à venir';
     L.push(line);
     if (isDone(s) && a) L.push(...detLines(a, s));
   }
@@ -2408,7 +2443,7 @@ function Bilan(l){
     <button class="pill" style="background:${C.teal};color:${C.bg};padding:16px" onclick="bilanCopy()">Copier le bilan et ma question</button>
     <p class="muted" style="font-size:11.5px">Le texte n'est envoyé nulle part : il est seulement copié, avec ta question à la fin. Colle-le ensuite dans le projet « Entraînement » sur Claude.</p></div>`;
 }
-Object.assign(LAYER, {cycles:Cycles, params:Params, perfs:Perfs, share:Share, acts:Acts, methods:Methods, myvid:MyVid, montre:Montre, wkset:WkSet, hist:Hist, bilan:Bilan, move:Move, lib:Lib, xsadd:XsAdd});
+Object.assign(LAYER, {cycles:Cycles, params:Params, perfs:Perfs, share:Share, acts:Acts, methods:Methods, myvid:MyVid, montre:Montre, wkset:WkSet, hist:Hist, bilan:Bilan, move:Move, lib:Lib, xsadd:XsAdd, skip:Skip});
 Object.assign(window,{openLayer,closeLayer,closeAll,render,go,parseDur,curWeek,download,toast});
 
 /* ---------------- import .fit ----------------
