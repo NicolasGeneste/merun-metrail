@@ -290,7 +290,7 @@ function readFitField(view, pos, baseType, size, littleEndian) {
    (donnees, ressenti + mood, pourquoi), plan adaptatif, onglet Objectif (temps, regularite,
    volume, cycles), onglet Profil (radar 6 axes, confiance), visuel "Ma semaine" partageable.
    ================================================================ */
-const APP_VERSION = 'v4.21.0';
+const APP_VERSION = 'v4.21.1';
 const STORE = 'merun_v3';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -870,19 +870,53 @@ const ROUT = {
     ['Papillon',1,'1 min',60,0,"Assis, plantes des pieds l'une contre l'autre, dos droit. Laisse les genoux descendre vers le sol.",'Adducteurs','passif',0],
     ['Ouverture de hanche en fente',2,'1 min / côté',60,5,"Grande fente, main opposée au sol. Ouvre lentement le genou avant vers l'extérieur puis reviens, sans à-coups.",'Hanches','actif',1],
     ['Pigeon',2,'1 min / côté',60,5,"Jambe avant pliée devant toi, jambe arrière tendue. Penche le buste vers l'avant et respire.",'Fessiers','passif',1]]},
-  M7:{mob:true,n:'Essentiels coureur',sub:'Prévention · ~8 min · rouleau de massage',ex:[
+  M7:{mob:true,n:'Essentiels rouleau',sub:'Prévention · ~8 min · rouleau de massage',ex:[
     ['Quadriceps et flanc au mur',2,'1 min / côté',60,5,"Genou au sol contre le mur, fesses vers le talon, main derrière la tête. Penche-toi doucement du côté opposé, abdos serrés.",'Quadriceps, obliques, dorsaux','actif',1],
     ['Arc-en-ciel assis au mur',1,'1 min',60,0,"Dos contre le mur, jambes écartées. Passe un bras au-dessus de la tête en te penchant d'un côté, puis de l'autre, en rythme.",'Bras, épaules, flancs','actif',0],
     ['Rouleau bas du dos',1,'1 min',60,0,"Rouleau sous les lombaires, pieds au sol. Roule lentement d'avant en arrière, appui modéré : tu dois pouvoir rester détendu.",'Lombaires','massage',0],
     ['Fente du chevalier',2,'1 min / côté',60,5,"Grande fente, genou arrière au sol, buste droit. Rentre le nombril, serre les fessiers et descends le bassin.",'Psoas, avant de la cuisse','passif',1],
     ['Ischios jambes tendues',1,'2 min',120,0,"Assis, jambes serrées et tendues, dos relâché. Attrape tes pieds et respire lentement.",'Ischio-jambiers, dos','passif',0]]},
   /* v4.21 : version sans materiel de "Course a pied Essentials" (enregistrement GOWOD du 26/11/2026), consignes reecrites */
-  M16:{mob:true,n:'Essentiels coureur sans matériel',sub:'Prévention · ~8 min · sans matériel',ex:[
+  M16:{mob:true,n:'Essentiels 8 min · A',sub:'Prévention · ~8 min · sans matériel',ex:[
     ['Moulin jambes écartées',1,'1 min',60,0,"Debout, pieds très écartés, bras ouverts. Va toucher un pied avec la main opposée, jambes tendues, puis remonte et change de côté. Lent et contrôlé.",'Ischios, dos, haut du dos','actif',0],
     ['Quadriceps et flanc au mur',2,'1 min / côté',60,5,"Genou au sol contre le mur, fesses vers le talon, main derrière la tête. Penche-toi doucement du côté opposé, abdos serrés.",'Quadriceps, obliques, dorsaux','actif',1],
     ['Arc-en-ciel assis au mur',1,'1 min',60,0,"Dos contre le mur, jambes écartées. Passe un bras au-dessus de la tête en te penchant d'un côté, puis de l'autre, en rythme.",'Bras, épaules, flancs','actif',0],
     ['Fente du chevalier',2,'1 min / côté',60,5,"Grande fente, genou arrière au sol, buste droit. Rentre le nombril, serre les fessiers et descends le bassin.",'Psoas, avant de la cuisse','passif',1],
     ['Ischios jambes tendues',1,'2 min',120,0,"Assis, jambes serrées et tendues, dos relâché. Attrape tes pieds et respire lentement.",'Ischio-jambiers, dos','passif',0]]},
+  /* v4.21.1 : variantes 8 / 15 / 22 min de "Course a pied Essentials" sans materiel (enregistrement GOWOD du 30/11/2026),
+     memes enchainements et durees, consignes reecrites */
+  M17:{mob:true,n:'Essentiels 8 min · B',sub:'Prévention · ~8 min · sans matériel',ex:[
+    ['Squat profond actif',1,'1 min',60,0,"Pieds largement écartés, descends en squat profond, coudes à l'intérieur des genoux. Pousse doucement les genoux vers l'extérieur et remonte un peu, puis redescends.",'Hanches, adducteurs','actif',0],
+    ['Cheville au mur',2,'1 min / côté',60,5,"Mains au mur, un pied devant, talon collé au sol. Avance le genou vers le mur sans décoller le talon, puis reviens. Lent.",'Cheville, mollet','actif',1],
+    ['Charnière au mur',1,'1 min',60,0,"Mains à plat contre le mur, bras tendus. Recule le bassin et descends le buste en gardant le dos plat, puis remonte. Va-et-vient lent.",'Épaules, dorsaux, ischios','actif',0],
+    ['Quadriceps au mur',2,'1 min / côté',60,5,"Genou au sol contre le mur, pied le long du mur. Rapproche doucement les fesses du talon puis relâche, abdos serrés.",'Quadriceps, psoas','actif',1],
+    ['Ouverture pectoraux au sol',1,'1 min',60,0,"À plat ventre, un bras tendu sur le côté. Roule doucement sur ce bras en ouvrant la poitrine, puis change de côté.",'Pectoraux, avant de l\'épaule','actif',0],
+    ['Respiration allongé',1,'1 min',60,0,"Sur le dos, genoux pliés, pieds au sol. Inspire par le nez en gonflant le ventre, expire longuement par la bouche.",'Relâchement','passif',0]]},
+  M18:{mob:true,n:'Essentiels 15 min',sub:'Prévention · ~15 min · sans matériel',ex:[
+    ['V debout actif',1,'1 min',60,0,"Pieds très écartés, jambes tendues. Descends les mains vers le sol au centre, puis vers un pied, puis l'autre.",'Adducteurs, ischios','actif',0],
+    ['Quadriceps au mur',2,'1 min / côté',60,5,"Genou au sol contre le mur, fesses vers le talon. Tiens la position, buste droit, abdos serrés.",'Quadriceps','passif',1],
+    ['Haut du dos bras croisés',2,'1 min / côté',60,5,"À genoux, croise les bras devant toi, coudes l'un sur l'autre, mains jointes si possible. Monte les coudes et arrondis le haut du dos.",'Haut du dos, arrière des épaules','passif',1],
+    ["Cobra puis posture de l'enfant",1,'1 min',60,0,"Ventre au sol, relève le buste sur les mains, hanches au sol, puis recule les fesses vers les talons, bras tendus. Lentement.",'Abdos, dos, dorsaux','actif',0],
+    ['Torsion allongée alternée',1,'1 min',60,0,"Sur le dos, bras en croix, une jambe tendue. Ramène l'autre genou plié de l'autre côté, puis change, en rythme lent.",'Fessiers, bas du dos','actif',0],
+    ['Fente puis ischios',2,'1 min / côté',60,5,"Alterne lentement : fente genou au sol, buste droit, puis recule le bassin en tendant la jambe avant.",'Psoas, ischios','actif',1],
+    ['Ischios assis, une jambe pliée',2,'1 min / côté',60,5,"Une jambe tendue, plante de l'autre pied contre la cuisse. Dos relâché, attrape le pied de la jambe tendue.",'Ischio-jambiers, mollets','passif',1],
+    ['Grenouille active',1,'1 min',60,0,"À quatre pattes, genoux très écartés, avant-bras au sol. Recule lentement les fesses puis reviens.",'Adducteurs, hanches','actif',0],
+    ['Chat-vache',1,'1 min',60,0,"À quatre pattes, creuse le dos en levant la tête, puis arrondis-le en rentrant le menton. Suis ta respiration.",'Dos','actif',0],
+    ['Rotations de hanche 90/90',2,'1 min / côté',60,5,"Assis, jambe avant et jambe arrière pliées à 90°. Bascule lentement les deux genoux d'un côté à l'autre, buste droit.",'Hanches','actif',1]]},
+  M19:{mob:true,n:'Essentiels 21 min',sub:'Prévention · ~21 min · sans matériel',ex:[
+    ['Étirement du tibia',2,'1 min / côté',60,5,"Debout, mains au mur. Pose le dessus d'un pied au sol derrière toi et plie légèrement le genou avant pour étirer le devant de la jambe.",'Tibia, cheville','passif',1],
+    ['Pectoraux au mur',2,'1 min / côté',60,5,"Bras tendu à plat contre le mur, à hauteur d'épaule. Tourne doucement le corps du côté opposé.",'Pectoraux, bras','passif',1],
+    ['Mollet au mur',2,'1 min / côté',60,5,"Mains au mur, jambe arrière tendue, talon au sol. Avance le bassin vers le mur.",'Mollets','passif',1],
+    ['Quadriceps et flanc au mur',2,'1 min / côté',60,5,"Genou au sol contre le mur, main derrière la tête. Penche-toi doucement du côté opposé, abdos serrés.",'Quadriceps, obliques, dorsaux','actif',1],
+    ['Mobilité des omoplates',1,'1 min',60,0,"À quatre pattes, bras tendus. Rapproche puis écarte les omoplates sans plier les coudes, lentement.",'Haut du dos','actif',0],
+    ['Cobra actif',1,'1 min',60,0,"Ventre au sol, mains sous les épaules. Relève le buste en gardant les hanches au sol, puis redescends.",'Abdos, dos','actif',0],
+    ['Prière bras croisés',2,'1 min / côté',60,5,"À genoux, fesses vers les talons. Passe un bras sous l'autre, tendu au sol, et laisse l'épaule descendre.",'Arrière de l\'épaule','passif',1],
+    ['Fente du chevalier',2,'1 min / côté',60,5,"Grande fente, genou arrière au sol, buste droit. Rentre le nombril, serre les fessiers et descends le bassin.",'Psoas, avant de la cuisse','passif',1],
+    ['Mollets en chien tête en bas',1,'1 min',60,0,"Chien tête en bas, bassin haut. Plie un genou puis l'autre en poussant le talon opposé vers le sol.",'Mollets, ischios','actif',0],
+    ['Papillon',1,'1 min',60,0,"Assis, plantes des pieds l'une contre l'autre, dos droit. Laisse les genoux descendre.",'Adducteurs','passif',0],
+    ['Écart assis',1,'2 min',120,0,"Assis, jambes écartées et tendues. Penche le buste vers l'avant, dos relâché.",'Adducteurs, ischios','passif',0],
+    ['Ischios jambes tendues',1,'1 min',60,0,"Assis, jambes serrées et tendues, dos relâché. Attrape tes pieds et respire lentement.",'Ischio-jambiers, dos','passif',0],
+    ['Respiration allongé',1,'1 min',60,0,"Sur le dos, genoux pliés. Inspire par le nez en gonflant le ventre, expire longuement.",'Relâchement','passif',0]]},
   M8:{mob:true,n:'Flow hanches',sub:'Jour de repos · ~8 min · sans matériel',ex:[
     ['Rotation de hanche à genoux',2,'1 min / côté',60,5,"À quatre pattes, une jambe tendue sur le côté, talon au sol. Fais tourner lentement la jambe tendue dans l'axe de la hanche.",'Hanches, adducteurs','actif',1],
     ['Fente puis ischios',2,'1 min / côté',60,5,"Alterne lentement : fente, buste droit, puis recule le bassin en tendant la jambe avant, buste penché vers le pied.",'Psoas, ischios','actif',1],
@@ -946,7 +980,7 @@ const ROUT = {
 };
 /* v4.12 : groupes de routines (une routine peut etre dans plusieurs groupes). */
 const MOB_GROUPS = [
-  {k:'run',n:'Course à pied',sub:'Avant, après, prévention',col:'orange',sec:[['Avant une séance',['M11','M4']],['Après une sortie',['M6','M1']],['Prévention',['M16','M7','M14']]]},
+  {k:'run',n:'Course à pied',sub:'Avant, après, prévention',col:'orange',sec:[['Avant une séance',['M11','M4']],['Après une sortie',['M6','M1']],['Essentiels sans matériel',['M16','M17','M18','M19']],['Prévention avec matériel',['M7','M14']]]},
   {k:'sleep',n:'Sommeil & soir',sub:'Lent, au sol, pour bien dormir',col:'teal',sec:[['',['M5','M12','M13','M9']]]},
   {k:'flow',n:'Hanches & dos',sub:'Jour de repos',col:'teal',sec:[['',['M2','M8','M14','M15']]]},
   {k:'desk',n:'Bureau & haut du corps',sub:'Après une journée assis',col:'teal',sec:[['',['M10','M3']]]},
@@ -1020,6 +1054,13 @@ const MOB_LINK = {
   'Rouleau haut du dos':[YT+'foam+roller+thoracic+extension','YouTube (recherche)'],
   'Mollets en chien tête en bas':[YT+'downward+dog+calf+stretch+pedaling','YouTube (recherche)'],
   'La tortue':[YT+'seated+turtle+stretch+back','YouTube (recherche)'],
+  'Cheville au mur':[YT+'knee+to+wall+ankle+mobility','YouTube (recherche)'],
+  'Ouverture pectoraux au sol':[YT+'prone+chest+opener+stretch','YouTube (recherche)'],
+  'Respiration allongé':[YT+'diaphragmatic+breathing+lying','YouTube (recherche)'],
+  'Haut du dos bras croisés':[YT+'kneeling+eagle+arms+upper+back+stretch','YouTube (recherche)'],
+  'Rotations de hanche 90/90':[YT+'90+90+hip+switch','YouTube (recherche)'],
+  'Étirement du tibia':[YT+'standing+shin+stretch','YouTube (recherche)'],
+  'Prière bras croisés':[YT+'thread+the+needle+child+pose','YouTube (recherche)'],
   'Moulin jambes écartées':[YT+'standing+windmill+toe+touch+stretch','YouTube (recherche)'],
   'Grenouille active':[YT+'active+frog+stretch+rocking','YouTube (recherche)'],
 };
