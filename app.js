@@ -290,7 +290,7 @@ function readFitField(view, pos, baseType, size, littleEndian) {
    (donnees, ressenti + mood, pourquoi), plan adaptatif, onglet Objectif (temps, regularite,
    volume, cycles), onglet Profil (radar 6 axes, confiance), visuel "Ma semaine" partageable.
    ================================================================ */
-const APP_VERSION = 'v4.20.0';
+const APP_VERSION = 'v4.21.0';
 const STORE = 'merun_v3';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -876,6 +876,13 @@ const ROUT = {
     ['Rouleau bas du dos',1,'1 min',60,0,"Rouleau sous les lombaires, pieds au sol. Roule lentement d'avant en arrière, appui modéré : tu dois pouvoir rester détendu.",'Lombaires','massage',0],
     ['Fente du chevalier',2,'1 min / côté',60,5,"Grande fente, genou arrière au sol, buste droit. Rentre le nombril, serre les fessiers et descends le bassin.",'Psoas, avant de la cuisse','passif',1],
     ['Ischios jambes tendues',1,'2 min',120,0,"Assis, jambes serrées et tendues, dos relâché. Attrape tes pieds et respire lentement.",'Ischio-jambiers, dos','passif',0]]},
+  /* v4.21 : version sans materiel de "Course a pied Essentials" (enregistrement GOWOD du 26/11/2026), consignes reecrites */
+  M16:{mob:true,n:'Essentiels coureur sans matériel',sub:'Prévention · ~8 min · sans matériel',ex:[
+    ['Moulin jambes écartées',1,'1 min',60,0,"Debout, pieds très écartés, bras ouverts. Va toucher un pied avec la main opposée, jambes tendues, puis remonte et change de côté. Lent et contrôlé.",'Ischios, dos, haut du dos','actif',0],
+    ['Quadriceps et flanc au mur',2,'1 min / côté',60,5,"Genou au sol contre le mur, fesses vers le talon, main derrière la tête. Penche-toi doucement du côté opposé, abdos serrés.",'Quadriceps, obliques, dorsaux','actif',1],
+    ['Arc-en-ciel assis au mur',1,'1 min',60,0,"Dos contre le mur, jambes écartées. Passe un bras au-dessus de la tête en te penchant d'un côté, puis de l'autre, en rythme.",'Bras, épaules, flancs','actif',0],
+    ['Fente du chevalier',2,'1 min / côté',60,5,"Grande fente, genou arrière au sol, buste droit. Rentre le nombril, serre les fessiers et descends le bassin.",'Psoas, avant de la cuisse','passif',1],
+    ['Ischios jambes tendues',1,'2 min',120,0,"Assis, jambes serrées et tendues, dos relâché. Attrape tes pieds et respire lentement.",'Ischio-jambiers, dos','passif',0]]},
   M8:{mob:true,n:'Flow hanches',sub:'Jour de repos · ~8 min · sans matériel',ex:[
     ['Rotation de hanche à genoux',2,'1 min / côté',60,5,"À quatre pattes, une jambe tendue sur le côté, talon au sol. Fais tourner lentement la jambe tendue dans l'axe de la hanche.",'Hanches, adducteurs','actif',1],
     ['Fente puis ischios',2,'1 min / côté',60,5,"Alterne lentement : fente, buste droit, puis recule le bassin en tendant la jambe avant, buste penché vers le pied.",'Psoas, ischios','actif',1],
@@ -939,7 +946,7 @@ const ROUT = {
 };
 /* v4.12 : groupes de routines (une routine peut etre dans plusieurs groupes). */
 const MOB_GROUPS = [
-  {k:'run',n:'Course à pied',sub:'Avant, après, prévention',col:'orange',sec:[['Avant une séance',['M11','M4']],['Après une sortie',['M6','M1']],['Prévention',['M7','M14']]]},
+  {k:'run',n:'Course à pied',sub:'Avant, après, prévention',col:'orange',sec:[['Avant une séance',['M11','M4']],['Après une sortie',['M6','M1']],['Prévention',['M16','M7','M14']]]},
   {k:'sleep',n:'Sommeil & soir',sub:'Lent, au sol, pour bien dormir',col:'teal',sec:[['',['M5','M12','M13','M9']]]},
   {k:'flow',n:'Hanches & dos',sub:'Jour de repos',col:'teal',sec:[['',['M2','M8','M14','M15']]]},
   {k:'desk',n:'Bureau & haut du corps',sub:'Après une journée assis',col:'teal',sec:[['',['M10','M3']]]},
@@ -1013,6 +1020,7 @@ const MOB_LINK = {
   'Rouleau haut du dos':[YT+'foam+roller+thoracic+extension','YouTube (recherche)'],
   'Mollets en chien tête en bas':[YT+'downward+dog+calf+stretch+pedaling','YouTube (recherche)'],
   'La tortue':[YT+'seated+turtle+stretch+back','YouTube (recherche)'],
+  'Moulin jambes écartées':[YT+'standing+windmill+toe+touch+stretch','YouTube (recherche)'],
   'Grenouille active':[YT+'active+frog+stretch+rocking','YouTube (recherche)'],
 };
 /* Videos perso : base IndexedDB "merun_media", magasin "vids", cle = nom du mouvement. */
