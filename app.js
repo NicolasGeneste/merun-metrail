@@ -290,7 +290,7 @@ function readFitField(view, pos, baseType, size, littleEndian) {
    (donnees, ressenti + mood, pourquoi), plan adaptatif, onglet Objectif (temps, regularite,
    volume, cycles), onglet Profil (radar 6 axes, confiance), visuel "Ma semaine" partageable.
    ================================================================ */
-const APP_VERSION = 'v4.23.0';
+const APP_VERSION = 'v4.24.0';
 const STORE = 'merun_v3';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -2274,18 +2274,19 @@ function Move(l){
    Une sortie hors plan deja recuperee de la montre peut aussi etre rattachee ("compter comme sortie en plus"). */
 const xsId = () => Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 const xsWeek = date => PLAN.find(w => date >= w.start && date <= weekEnd(w));
+const xsMin = m => m >= 60 ? Math.floor(m/60)+' h'+(m%60?' '+String(m%60).padStart(2,'0'):'') : m+' min';
 function xsSession(x){ const w = xsWeek(x.date); if (!w) return null; const day = WDAYS[(d8(x.date).getDay()+6)%7];
-  return {code:'X_'+x.id, week:w.num, bloc:w.bloc, date:x.date, day, kind:'foot', name:`EF ${x.min} min${x.lab?' · '+x.lab:''} (sortie en plus)`,
-    title:`EF ${x.min} min${x.lab?' · '+x.lab:''}`, km:r1(x.min*efKmPerMin(w.bloc)),
+  return {code:'X_'+x.id, week:w.num, bloc:w.bloc, date:x.date, day, kind:'foot', name:`EF ${xsMin(x.min)}${x.lab?' · '+x.lab:''} (sortie en plus)`,
+    title:`EF ${xsMin(x.min)}${x.lab?' · '+x.lab:''}`, km:x.km ? r1(x.km) : r1(x.min*efKmPerMin(w.bloc)),
     note:'Sortie ajoutée par toi. En groupe, l\'allure monte vite : reste sous 145 bpm, quitte à laisser filer les autres ou à proposer un rythme où tout le monde parle.',
     steps:[{n:`EF ${x.min} min`,k:'active',z:'EF',t:x.min*60}], extra:true, xs:x.id}; }
 function xsApply(w){ const xs = (S.xs||[]).filter(x => x.date >= w.start && x.date <= weekEnd(w)); if (!xs.length) return;
   const rep = new Set(xs.map(x => x.rep).filter(Boolean));
   w.sessions = w.sessions.filter(s => !rep.has(s.code) || isDone(s)).concat(xs.map(xsSession).filter(Boolean)).sort((a,b)=>a.date.localeCompare(b.date)); }
 /* Previsualisation : volume, plafond et alertes */
-function xsCheck(w, date, min, rep){
+function xsCheck(w, date, min, rep, realKm){
   const i0 = w.num-1, prevKm = i0>0 ? PLAN[i0-1].km : 0, cap = Math.max(baseKmOf(w), prevKm*1.10), kpm = efKmPerMin(w.bloc);
-  const km = r1(min*kpm), repS = rep && w.sessions.find(s => s.code===rep);
+  const km = realKm > 0 ? r1(realKm) : r1(min*kpm), repS = rep && w.sessions.find(s => s.code===rep);
   const after = r1(sumKm(w.sessions) - (repS ? repS.km : 0) + km), warn = [];
   if (after > cap + 0.05){ const room = cap - (sumKm(w.sessions) - (repS ? repS.km : 0)), mx = Math.floor(room/kpm/5)*5;
     warn.push(`La semaine passe à ${fmtN(after)} km${prevKm?` (${after>=prevKm?'+':''}${Math.round((after/prevKm-1)*100)} % sur le prévu de la semaine précédente)`:''}, au-dessus du plafond MeRun de ${fmtN(r1(cap))} km. Ponctuellement, ça passe si c'est vraiment facile${mx>=20?` ; pour rester dans le cadre : ${mx} min max`:''}.`); }
@@ -2300,13 +2301,31 @@ function xsCheck(w, date, min, rep){
 }
 window.xsOpen = num => { const w = PLAN.find(x => x.num===num), t = todayIso();
   V.xs = {date: t >= w.start && t <= weekEnd(w) ? t : w.start, min:60, rep:null, watch:true, lab:'entre potes'}; openLayer('xsadd', {week:num}); };
-window.xsPick = (k, v) => { V.xs[k] = v; if (k==='date') V.xs.rep = null; render(); };
+window.xsPick = (k, v) => { V.xs[k] = v; if (k==='date'){ V.xs.rep = null; if (v > todayIso()) V.xs.done = false; } render(); };
+/* v4.24 : sortie deja courue, on saisit le temps et la distance reels */
+/* 1:40 = 1 h 40 (une sortie de moins de 10 min n'a pas de sens) ; 45:30 = 45 min 30 ; 1h40 ; 100 = 100 min */
+const xsDur = v => { v = String(v||'').trim().toLowerCase().replace(/\s/g,''); if (!v) return NaN;
+  const h = v.match(/^(\d+)h(\d{0,2})$/); if (h) return +h[1]*3600 + (+h[2]||0)*60;
+  const p = v.split(':').map(Number); if (p.some(isNaN)) return NaN;
+  return p.length===3 ? p[0]*3600+p[1]*60+p[2] : p.length===2 ? (p[0] < 10 ? p[0]*3600+p[1]*60 : p[0]*60+p[1]) : p[0]*60; };
+window.xsReal = () => { const c = V.xs, dv = ($('#xsDur')||{}).value, kv = ($('#xsKm')||{}).value, hv = ($('#xsHr')||{}).value;
+  if (dv != null) c.durTxt = dv; if (kv != null) c.kmTxt = kv; if (hv != null) c.hrTxt = hv;
+  const dur = xsDur(c.durTxt), km = parseFloat(String(c.kmTxt||'').replace(',','.')), hr = parseInt(c.hrTxt,10);
+  c.dur = dur > 0 ? dur : null; c.km = km > 0 && km < 100 ? Math.round(km*100)/100 : null; c.hr = hr > 60 && hr < 230 ? hr : null;
+  if (c.dur) c.min = Math.max(5, Math.round(c.dur/60)); };
 window.xsSave = num => {
   const w = PLAN.find(x => x.num===num), c = V.xs, id = xsId();
-  S.xs = S.xs || []; S.xs.push({id, date:c.date, min:c.min, rep:c.rep||null, lab:(c.lab||'').trim().slice(0,30)});
+  if (c.done){ xsReal(); if (!c.dur) return toast('Durée invalide (ex. 1:40 ou 100)'); if (!c.km) return toast('Distance invalide'); }
+  S.xs = S.xs || []; S.xs.push({id, date:c.date, min:c.min, rep:c.rep||null, lab:(c.lab||'').trim().slice(0,30), ...(c.done ? {km:c.km} : {})});
   const st = ivCode() ? ivState() : null, code = 'X_'+id, ids = [];
-  if (st){ if (!c.watch || c.date < todayIso()){ st.skip = st.skip || {}; st.skip[code] = true; }
+  if (st){ if (!c.watch || c.done || c.date < todayIso()){ st.skip = st.skip || {}; st.skip[code] = true; }
     if (c.rep && st.sent[c.rep]){ ids.push(st.sent[c.rep].id); delete st.sent[c.rep]; } }
+  if (c.done){ applyWeekPrefs(); save();
+    /* on enchaine directement sur le ressenti (comme une seance validee), avec les donnees saisies */
+    V.flow = {code, effort:null, reasons:[], mood:null, note:'', chrono:null, km:c.km, dur:c.dur, hr:c.hr, zones:null, src:'manuel', date:c.date};
+    V.layers[V.layers.length-1] = {k:'effort'}; render(); toast('✓ Sortie ajoutée · '+fmtN(w.km)+' km cette semaine · donne ton ressenti');
+    if (st && ids.length) ivRun('push', async () => { await ivCall('delete', {ids}); save(); });
+    return; }
   applyWeekPrefs(); save(); closeLayer(); toast('✓ Sortie ajoutée · '+fmtN(w.km)+' km cette semaine');
   if (st) ivRun('push', async () => { if (ids.length) await ivCall('delete', {ids}); save(); }).then(() => { if (c.watch && c.date >= todayIso()) ivSyncNow(); });
 };
@@ -2327,25 +2346,31 @@ function XsAdd(l){
   const t = todayIso(), days = []; for (let d = w.start; d <= weekEnd(w); d = addDays(d, 1)) days.push(d);
   const dl = d => DOW[WDAYS[(d8(d).getDay()+6)%7]]+' '+shortDate(d);
   const foots = w.sessions.filter(s => s.date===c.date && s.kind==='foot' && !isDone(s) && !s.xs);
-  const ck = xsCheck(w, c.date, c.min, c.rep), past = c.date < t;
+  const real = c.date <= t && c.done, ck = xsCheck(w, c.date, c.min, c.rep, real ? c.km : null), past = c.date < t;
   const chip = (on, lab, js) => `<button class="pill" style="padding:9px 13px;font-size:13px;background:${on?C.teal:C.surface2};color:${on?C.bg:'inherit'}" onclick="${js}">${lab}</button>`;
   return `<div class="pad">${head('Sortie en plus', wLab(w)+' · footing EF libre')}
     <div class="card"><div class="mono muted">Jour</div>
       <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:10px">${days.map(d => { const o = w.sessions.filter(s => s.date===d).length;
         return chip(c.date===d, `${DOW[WDAYS[(d8(d).getDay()+6)%7]]} ${d8(d).getDate()}${d===t?' · auj.':''}${o?' ·'+'•'.repeat(o):''}`, `xsPick('date','${d}')`); }).join('')}</div>
       <div class="muted" style="font-size:11.5px;margin-top:8px">• = séance déjà prévue ce jour-là${past?' · jour passé : pas d\'envoi sur la montre':''}</div></div>
-    <div class="card"><div class="mono muted">Durée</div>
+    ${c.date <= t ? `<div class="card"><div class="mono muted">Déjà courue ?</div>
+      <div class="row" style="gap:6px;margin-top:10px">${chip(!c.done, 'Pas encore', "xsPick('done',false)")}${chip(!!c.done, 'Oui, je saisis mes données', "xsPick('done',true)")}</div>
+      ${c.done ? `<div class="field" style="margin-top:10px"><label for="xsDur">Temps (h:mm ou min)</label><input id="xsDur" inputmode="text" value="${esc(c.durTxt||'')}" placeholder="1:40:00" onchange="xsReal();setTimeout(render,0)"></div>
+        <div class="field"><label for="xsKm">Distance (km)</label><input id="xsKm" inputmode="decimal" value="${esc(c.kmTxt||'')}" placeholder="14,2" onchange="xsReal();setTimeout(render,0)"></div>
+        <div class="field" style="border:0"><label for="xsHr">FC moyenne (option)</label><input id="xsHr" inputmode="numeric" value="${esc(c.hrTxt||'')}" placeholder="bpm" onchange="xsReal()"></div>
+        ${c.dur && c.km ? `<div class="muted" style="font-size:12px;margin-top:4px">${fmtHMS(c.dur)} · ${fmtN(c.km)} km · ${fmtPace(Math.round(c.dur/c.km))}/km</div>` : ''}` : ''}</div>` : ''}
+    ${real ? '' : `<div class="card"><div class="mono muted">Durée</div>
       <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:10px">${[30,45,60,75,90,105,120].map(m => chip(c.min===m, m+' min', `xsPick('min',${m})`)).join('')}</div>
-      <div class="muted" style="font-size:12px;margin-top:8px">≈ ${fmtN(ck.km)} km à allure EF · FC sous 145</div></div>
+      <div class="muted" style="font-size:12px;margin-top:8px">≈ ${fmtN(ck.km)} km à allure EF · FC sous 145</div></div>`}
     ${foots.length ? `<div class="card"><div class="mono muted">Footing prévu ce jour-là</div><div style="font-size:13px;margin:6px 0 10px;color:var(--body)">${esc(foots[0].title)} (${fmtN(foots[0].km)} km)</div>
       <div class="row" style="gap:6px">${chip(!c.rep, 'Je fais les deux', "xsPick('rep',null)")}${chip(c.rep===foots[0].code, 'Elle le remplace', `xsPick('rep','${foots[0].code}')`)}</div></div>` : ''}
     <div class="card"><div class="mono muted">Nom (facultatif)</div>
       <input value="${esc(c.lab||'')}" maxlength="30" oninput="V.xs.lab=this.value" placeholder="entre potes" style="width:100%;margin-top:8px;padding:11px 13px;border-radius:12px;border:0;background:var(--surface-2);color:inherit;font:inherit"></div>
-    ${ivCode() && !past ? `<div class="card row" style="justify-content:space-between"><span style="font-size:13.5px"><b>Sur la montre</b><span class="muted" style="display:block;font-size:12px">Séance EF avec alerte FC 145</span></span>${chip(c.watch, c.watch?'Oui':'Non', `xsPick('watch',${!c.watch})`)}</div>` : ''}
+    ${ivCode() && !past && !real ? `<div class="card row" style="justify-content:space-between"><span style="font-size:13.5px"><b>Sur la montre</b><span class="muted" style="display:block;font-size:12px">Séance EF avec alerte FC 145</span></span>${chip(c.watch, c.watch?'Oui':'Non', `xsPick('watch',${!c.watch})`)}</div>` : ''}
     <div class="card"><div class="row" style="justify-content:space-between"><div class="mono muted">Semaine</div><div class="anton" style="font-size:24px">${fmtN(ck.after)} km</div></div>
       <div class="muted" style="font-size:12px;margin-top:2px">Avant : ${fmtN(w.km)} km · plafond MeRun ${fmtN(ck.cap)} km</div>
       ${ck.warn.map(x => `<p style="font-size:12.5px;color:${C.amber};margin-top:8px">${esc(x)}</p>`).join('') || `<p class="muted" style="font-size:12.5px;margin-top:8px;color:${C.teal}">Dans le cadre du plan.</p>`}</div>
-    <button class="pill" style="background:${C.orange};color:${C.bg};padding:16px" onclick="xsSave(${w.num})">Ajouter la sortie</button>
+    <button class="pill" style="background:${C.orange};color:${C.bg};padding:16px" onclick="xsSave(${w.num})">${real ? 'Ajouter et donner mon ressenti' : 'Ajouter la sortie'}</button>
     <p class="muted" style="font-size:11.5px">Pas de refus ici : c'est ta décision. Le plafond MeRun (volume prévu ou +10 % sur la semaine précédente) sert de repère ; les hausses brutales de volume sont associées à plus de blessures (Nielsen et al., JOSPT 2014).</p></div>`;
 }
 
