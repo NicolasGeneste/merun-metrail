@@ -290,7 +290,7 @@ function readFitField(view, pos, baseType, size, littleEndian) {
    (donnees, ressenti + mood, pourquoi), plan adaptatif, onglet Objectif (temps, regularite,
    volume, cycles), onglet Profil (radar 6 axes, confiance), visuel "Ma semaine" partageable.
    ================================================================ */
-const APP_VERSION = 'v4.24.0';
+const APP_VERSION = 'v4.25.0';
 const STORE = 'merun_v3';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -636,7 +636,8 @@ function Complete(){
   const opt = (onclick, title, sub, ic, col) => `<button class="card row" style="text-align:left" onclick="${onclick}"><span class="kdot" style="background:${col}">${ico(ic,20)}</span><span style="flex:1;min-width:0"><span style="font-weight:800;display:block">${title}</span><span class="muted" style="font-size:12.5px">${sub}</span></span>${ico('next',18)}</button>`;
   return `<div class="pad">${head('Compléter ma séance', esc(s.title)+' · '+shortDate(s.date))}
     ${fl.km?`<div class="card" style="border:2px solid ${C.teal}"><div class="mono" style="color:${C.teal}">Données liées</div><div style="font-weight:700;margin-top:4px">${fmtN(fl.km)} km${fl.dur?' · '+fmtHMS(fl.dur):''}${fl.hr?' · FC moy '+fl.hr:''}</div>
-      <button class="pill" style="background:${C.teal};color:${C.bg};margin-top:10px;width:100%" onclick="openLayer('effort')">Continuer</button></div>`:''}
+      <button class="pill" style="background:${C.teal};color:${C.bg};margin-top:10px;width:100%" onclick="openLayer('effort')">Continuer</button>
+      <button class="pill" style="background:${C.surface2};margin-top:8px;width:100%" onclick="openLayer('manual')">Corriger distance, temps ou FC</button></div>`:''}
     ${free.map(a=>opt(`useAct('${a.date}',${a.km})`, `Utiliser l'activité du ${shortDate(a.date)}`, `${fmtN(a.km)} km${a.dur?' · '+fmtHMS(a.dur):''}${a.hr?' · FC '+a.hr:''} (déjà importée)`, 'activity', C.surface2)).join('')}
     ${opt(`V.fitTarget='${s.code}';$('#fitInput').click()`, 'Importer le .fit de ma sortie', 'Garmin Connect : Exporter le fichier original. Distance, durée, FC et temps par zone.', 'upload', C.orange)}
     ${opt(`openLayer('manual')`, 'Ajouter manuellement', 'Distance, durée et FC moyenne.', 'edit', C.surface2)}
@@ -649,16 +650,19 @@ function Manual(){
   if (!V.flow) return '';
   const fl = V.flow, s = ALL.find(x=>x.code===fl.code);
   return `<div class="pad">${head('Ajouter manuellement', esc(s.title))}
-    <div class="card"><div class="field"><label for="mKm">Distance (km)</label><input id="mKm" inputmode="decimal" placeholder="${fmtN(kmOf(s))}"></div>
-      <div class="field"><label for="mDur">Durée (h:mm:ss ou min)</label><input id="mDur" placeholder="${fmtHMS(sessDur(s))}"></div>
-      <div class="field" style="border:0"><label for="mHr">FC moyenne (option)</label><input id="mHr" inputmode="numeric" placeholder="bpm"></div></div>
+    <div class="card"><div class="field"><label for="mKm">Distance (km)</label><input id="mKm" inputmode="decimal" value="${fl.km?fmtN(fl.km):''}" placeholder="${fmtN(kmOf(s))}"></div>
+      <div class="field"><label for="mDur">Durée (h:mm:ss ou min)</label><input id="mDur" value="${fl.dur?fmtHMS(fl.dur):''}" placeholder="${fmtHMS(sessDur(s))}"></div>
+      <div class="field" style="border:0"><label for="mHr">FC moyenne (option)</label><input id="mHr" inputmode="numeric" value="${fl.hr||''}" placeholder="bpm"></div></div>
     <button class="pill" style="background:${C.text};color:${C.bg};padding:16px" onclick="saveManual()">Continuer</button></div>`;
 }
 const parseDur = v => { v=String(v||'').trim(); if(!v) return NaN; const p=v.split(':').map(Number); if (p.some(isNaN)) return NaN;
   return p.length===3 ? p[0]*3600+p[1]*60+p[2] : p.length===2 ? p[0]*60+p[1] : p[0]*60; };
 window.saveManual = () => { const km=parseFloat($('#mKm').value.replace(',','.')), dur=parseDur($('#mDur').value), hr=parseInt($('#mHr').value,10);
   if (!(km>0 && km<100)) return toast('Distance invalide'); if (!(dur>0)) return toast('Durée invalide');
-  Object.assign(V.flow, {km:Math.round(km*100)/100, dur, hr:hr>60&&hr<230?hr:null, zones:null, src:'manuel'}); openLayer('effort'); };
+  const fl = V.flow, ed = !!fl.actRef, same = ed && Math.abs(fl.km-km)<0.005 && fl.dur===dur;
+  /* v4.25 : correction d'une activite deja liee : on garde ses zones et son detail si distance et temps ne changent pas */
+  Object.assign(fl, {km:Math.round(km*100)/100, dur, hr:hr>60&&hr<230?hr:null, src:ed?fl.src:'manuel', edited:ed, keepZ:same});
+  if (!same) fl.zones = null; openLayer('effort'); };
 function Effort(){
   if (!V.flow) return '';
   const fl = V.flow, s = ALL.find(x=>x.code===fl.code), k = KIND[s.kind];
@@ -711,7 +715,9 @@ window.commitFlow = () => {
     let a = fl.actRef ? S.acts.find(x => x.date+'|'+x.km === fl.actRef) : null;
     if (!a && fl.src==='fit') a = S.acts.find(x => x.fitKey && x.fitKey===fl.fitKey);
     if (!a){ a = {date:fl.date||s.date, km:fl.km, dur:fl.dur||null, hr:fl.hr||null, zones:fl.zones||null, src:fl.src}; S.acts.push(a); }
+    else if (fl.edited){ Object.assign(a, {km:fl.km, dur:fl.dur||null, hr:fl.hr||null, fix:true}); if (!fl.keepZ){ a.zones = null; a.det = null; } }
     a.code = s.code;
+    if (s.xs && fl.edited){ const x = (S.xs||[]).find(q => q.id===s.xs); if (x){ x.km = fl.km; if (fl.dur) x.min = Math.max(5, Math.round(fl.dur/60)); applyWeekPrefs(); } }
   }
   if (fl.chrono && testDist(s)===5000){ S.perfs = S.perfs.filter(p=>p.id!=='t_'+s.code); S.perfs.push({id:'t_'+s.code, date:s.date, km:5, sec:fl.chrono, l:'5 km', src:'test du plan'}); }
   V.verdict = adapt(s);
@@ -1919,7 +1925,7 @@ async function ivPull(silent){
   for (const a of d.acts || []){
     if (!a.date || !(a.km>0)) continue;
     const dup = S.acts.find(x => x.iv===a.id || (x.date===a.date && Math.abs(x.km-a.km)<0.05));
-    if (dup){ if (!dup.iv) dup.iv = a.id; if (!dup.zones && a.zones){ dup.zones = a.zones; upd++; } if (!dup.hr && a.hr){ dup.hr = a.hr; upd++; } if (a.det && !dup.det){ dup.det = a.det; upd++; } continue; }
+    if (dup){ if (!dup.iv) dup.iv = a.id; if (dup.fix) continue; /* v4.25 : corrigee a la main, on ne l'ecrase pas */ if (!dup.zones && a.zones){ dup.zones = a.zones; upd++; } if (!dup.hr && a.hr){ dup.hr = a.hr; upd++; } if (a.det && !dup.det){ dup.det = a.det; upd++; } continue; }
     S.acts.push({date:a.date, km:a.km, dur:a.dur, hr:a.hr, zones:a.zones, det:a.det||null, iv:a.id, src:'intervals', name:a.name||null}); n++;
   }
   const ra = d.acts || []; st.detDiag = {at:new Date().toISOString(), n:ra.length, det:ra.filter(a=>a.det).length, sk:(ra.find(a=>a.sk)||{}).sk||null};
