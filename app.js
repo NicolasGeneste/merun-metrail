@@ -290,7 +290,7 @@ function readFitField(view, pos, baseType, size, littleEndian) {
    (donnees, ressenti + mood, pourquoi), plan adaptatif, onglet Objectif (temps, regularite,
    volume, cycles), onglet Profil (radar 6 axes, confiance), visuel "Ma semaine" partageable.
    ================================================================ */
-const APP_VERSION = 'v4.28.3';
+const APP_VERSION = 'v4.28.4';
 const STORE = 'merun_v3';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -1557,7 +1557,7 @@ function Profil(){
     <div class="card" style="border:1.5px solid ${scCol(sel.score)}"><div class="row" style="justify-content:space-between"><div class="anton" style="font-size:22px">${sel.label}</div>
       <span class="mono" style="color:${scCol(sel.score)}">${sel.score==null?'Non mesuré':sel.score>=80?'Au niveau':sel.score>=50?'À travailler':'Priorité'}</span></div>
       <p style="font-size:13px;color:var(--body);margin-top:8px">Calcul : ${esc(sel.formula)}</p><p class="muted" style="font-size:12px;margin-top:4px">Source : ${esc(sel.src)}</p></div>
-    <button class="card row" style="text-align:left" onclick="openLayer('hist')"><span class="kdot" style="background:${C.surface2};color:${C.text}">${ico('activity',20)}</span><span style="flex:1;min-width:0"><span style="font-weight:800;display:block">Mon historique</span><span class="muted" style="font-size:12.5px">${histS().acts.length?histS().acts.length+' sorties importées · contrôle mois par mois':'Importer mes sorties depuis Intervals.icu pour un profil complet'}</span></span>${ico('next',18)}</button>
+    <button class="card row" style="text-align:left" onclick="histOpen()"><span class="kdot" style="background:${C.surface2};color:${C.text}">${ico('activity',20)}</span><span style="flex:1;min-width:0"><span style="font-weight:800;display:block">Mon historique</span><span class="muted" style="font-size:12.5px">${histS().acts.length?histS().acts.length+' sorties importées · contrôle mois par mois':'Importer mes sorties depuis Intervals.icu pour un profil complet'}</span></span>${ico('next',18)}</button>
     <button class="pill" style="background:${C.teal};color:${C.bg};padding:16px" onclick="openLayer('share',{week:curWeek().num})">${ico('share',18)} Partager ma semaine</button>
     <p class="muted" style="font-size:11px;text-align:center">Méthodes et sources : Plus › Méthodes</p>
   </div>`;
@@ -1979,6 +1979,7 @@ async function ivAuto(force){
   try {
     if (!st.checked || Date.now() - Date.parse(st.checked) > 864e5){ try { const d = await ivCall('ping'); st.run = d.run || null; st.checked = new Date().toISOString(); save(); } catch(e){} }
     await ivPull(true);
+    setTimeout(() => { try { histAuto(); } catch(e){} }, 3000);
     if (!pushOk){ render(); return; }
     const sk = st.skip || {}, stale = ALL.filter(s => ivSendable(s) && ivStatus(s)==='stale' && !sk[s.code]);
     const due = ivDue().filter(s => !stale.includes(s)), todo = [...stale, ...due];
@@ -2032,7 +2033,7 @@ function Montre(){
       <div style="display:flex;flex-direction:column;gap:8px">
         ${btn('ivSyncNow()', b?'Synchronisation…':'Synchroniser maintenant', C.orange, C.bg, !!b)}
         ${btn('ivPullNow()', b==='pull'?'Lecture…':'Récupérer mes sorties', C.surface2, C.text, !!b)}
-        ${btn("openLayer('hist')", 'Mon historique', C.surface2, C.text, !!b)}
+        ${btn("histOpen()", 'Mon historique', C.surface2, C.text, !!b)}
         ${nSent ? btn('ivResendAll()', b==='push'?'Envoi…':'Tout renvoyer (supprime et recrée)', C.surface2, C.text, !!b) : ''}</div>
       <div class="field" style="margin-top:10px"><span>Synchro auto à l'ouverture</span><button class="tgl ${st.auto?'on':''}" aria-pressed="${!!st.auto}" onclick="ivState().auto=!ivState().auto;save();render()"></button></div>
       <p class="muted" style="font-size:11.5px">Auto, à l'ouverture de l'appli (toutes les 3 h au plus) : récupère tes sorties, envoie les séances des 7 prochains jours et renvoie celles que le plan a ajustées. « Retirer » sur une séance arrête son envoi. Les séances ne sont jamais validées automatiquement : c'est toi qui valides, avec ton ressenti et ton mood.</p></div>` : ''}
@@ -2460,9 +2461,9 @@ window.histFile = () => { const inp = document.createElement('input'); inp.type=
     } catch(e){ console.warn(e); toast('Fichier illisible'); } };
   inp.click(); };
 V.hist = null;
-window.histImport = async from => {
+window.histImport = async (from, silent) => {
   if (V.hist) return; const h = histS(), ms = monthsFrom(from);
-  V.hist = {i:0, n:ms.length}; render();
+  V.hist = {i:0, n:ms.length}; if (!silent) render();
   try {
     for (const m of ms){
       const d = await ivCall('history', {oldest:m+'-01', newest:lastDay(m)});
@@ -2470,15 +2471,22 @@ window.histImport = async from => {
       const fresh = d.acts || [];
       h.acts = h.acts.filter(a => a.date.slice(0,7) !== m || (a.src==='garmin-export' && !fresh.some(x => histDup(x, a))));
       histMerge(fresh); h.months[m] = {...(h.months[m]||{}), stubs:d.stubs||0, others:d.others||0}; histRecount(m);
-      V.hist.i++; save(); render();
+      V.hist.i++; save(); if (!silent) render();
     }
     h.from = (!h.from || from < h.from) ? from : h.from; h.at = new Date().toISOString();
     h.acts.sort((a,b)=>a.date.localeCompare(b.date)); save();
     const strava = Object.values(h.months).reduce((a,x)=>a+x.stubs,0);
-    toast(`✓ ${h.acts.length} sorties importées${strava?` · ${strava} ignorées (Strava)`:''}`);
-  } catch(e){ console.warn(e); toast('Historique : '+e.message+' (import partiel conservé)'); save(); }
+    if (!silent) toast(`✓ ${h.acts.length} sorties importées${strava?` · ${strava} ignorées (Strava)`:''}`);
+  } catch(e){ console.warn(e); if (!silent) toast('Historique : '+e.message+' (import partiel conservé)'); save(); }
   finally { V.hist = null; render(); }
 };
+/* v4.28.4 : mise a jour sans tout reimporter : du dernier mois importe (relu, il etait peut-etre partiel) a aujourd'hui.
+   Lancee aussi automatiquement a l'ouverture de l'historique si la derniere mise a jour date de plus d'un jour. */
+const histLast = () => Object.keys(histS().months).sort().pop() || null;
+window.histUpdate = silent => { const m = histLast(); if (!m || !ivCode() || V.hist) return; return histImport(m+'-01', silent); };
+/* automatique : apres la synchro a l'ouverture, au plus une fois par jour, sans message */
+const histAuto = () => { const h = histS(); if (ivCode() && histLast() && (!h.at || Date.now() - Date.parse(h.at) > 864e5)) return histUpdate(true); };
+window.histOpen = () => { openLayer('hist'); const h = histS(); if (ivCode() && histLast() && (!h.at || Date.now() - Date.parse(h.at) > 864e5)) setTimeout(histUpdate, 300); };
 window.histExcl = key => { const h=histS(); h.excl[key] = !h.excl[key]; if (!h.excl[key]) delete h.excl[key]; save(); render(); };
 window.histClear = () => { if (!confirm('Effacer l\'historique importé ? (tes séances et sorties du plan ne sont pas touchées)')) return; S.hist = null; save(); render(); };
 
@@ -2516,7 +2524,8 @@ function Hist(){
       <div class="row" style="margin-top:10px">${btn('histFile()','Choisir le fichier',C.surface2,C.text,!!busy)}</div></div>
     ${!on ? `<div class="card"><p style="font-size:13px;color:var(--body)">Pour lire aussi Intervals.icu, connecte-le (Plus > Montre).</p></div>` : `
     <div class="card"><div class="mono muted">Importer depuis</div>
-      <div class="row" style="gap:8px;margin-top:10px">${btn("histImport('2024-01-01')",'Janv. 2024',C.surface2,C.text,!!busy)}${btn("histImport('2025-01-01')",'Janv. 2025',C.teal,C.bg,!!busy)}</div>
+      ${histLast() ? `<div class="row" style="margin-top:10px">${btn('histUpdate()',`Mettre à jour (depuis ${MONTHS[+histLast().slice(5,7)-1]} ${histLast().slice(0,4)})`,C.teal,C.bg,!!busy)}</div>` : ''}
+      <div class="row" style="gap:8px;margin-top:10px">${btn("histImport('2024-01-01')",'Tout depuis janv. 2024',C.surface2,C.text,!!busy)}${btn("histImport('2025-01-01')",'Tout depuis janv. 2025',histLast()?C.surface2:C.teal,histLast()?C.text:C.bg,!!busy)}</div>
       ${busy?`<div class="bar" style="background:var(--surface-2);margin-top:12px"><i style="width:${Math.round(busy.i/busy.n*100)}%;background:${C.teal}"></i></div><div class="muted" style="font-size:12px;margin-top:6px">Mois ${busy.i}/${busy.n}…</div>`:''}
       <p class="muted" style="font-size:11.5px;margin-top:10px">Un mois par requête, environ une minute pour deux ans. Les sorties importées ne changent rien au plan : elles servent au profil.</p></div>`}
     ${tot.n ? `<div class="card"><div class="row" style="justify-content:space-between"><div class="mono muted">Contrôle</div><span class="muted" style="font-size:11.5px">${h.at?"mis à jour le "+shortDate(h.at.slice(0,10)):"import en cours"}</span></div>
