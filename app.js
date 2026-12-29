@@ -290,7 +290,7 @@ function readFitField(view, pos, baseType, size, littleEndian) {
    (donnees, ressenti + mood, pourquoi), plan adaptatif, onglet Objectif (temps, regularite,
    volume, cycles), onglet Profil (radar 6 axes, confiance), visuel "Ma semaine" partageable.
    ================================================================ */
-const APP_VERSION = 'v4.25.0';
+const APP_VERSION = 'v4.26.0';
 const STORE = 'merun_v3';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -2616,9 +2616,35 @@ $('#fitInput').addEventListener('change', async e => {
   save(); render(); toast(n ? `✓ ${n} activité(s)${matched?` · ${matched} séance(s) cochée(s)`:''}` : 'Aucune nouvelle activité lisible');
 });
 
+/* ---------------- Reprise automatique (v4.26) ----------------
+   Le plan s'ajustait au ressenti, a la maladie et a la douleur, mais pas aux seances sautees
+   faute de temps. Regle : au debut de chaque semaine, on compare les km reellement courus sur les
+   14 jours precedents aux km prevus de ces 2 semaines.
+     - moins de 30 % : semaine a 70 % (repetitions, durees et km ; echauffements intacts)
+     - de 30 a 60 %  : semaine a 80 %
+   Garde-fou supplementaire : si la semaine passee a ete courue (au moins 30 % du prevu), la semaine
+   ne depasse pas 115 % de ses km reels (repere : hausses brutales de volume et blessures,
+   Nielsen et al., JOSPT 2014). Facteur mini 60 %. Tests et courses jamais modifies.
+   Une seule decision par semaine (id rp-N), annulable depuis l'accueil comme tout allegement. */
+function autoReprise(){
+  const w = curWeek(); if (!w || w.pre || w.num < 3) return;
+  const id = 'rp-'+w.num; if (S.adj.some(a => a.id===id)) return;
+  const p1 = PLAN.find(x => x.num===w.num-1), p2 = PLAN.find(x => x.num===w.num-2); if (!p1 || !p2 || p1.pre || p2.pre) return;
+  const plan2 = (p1.km||0) + (p2.km||0); if (!(plan2 > 0)) return;
+  const r1 = realWeek(p1).km, r2 = realWeek(p2).km, ratio = (r1 + r2) / plan2;
+  let f = ratio < 0.3 ? 0.7 : ratio < 0.6 ? 0.8 : 1;
+  if (r1 >= 0.3*(p1.km||0) && w.km > 0) f = Math.min(f, 1.15*r1 / w.km);
+  f = Math.max(0.6, Math.round(f*20)/20);
+  if (f > 0.95) return;
+  const from = todayIso() > w.start ? todayIso() : w.start;
+  S.adj.push({id, from, to:weekEnd(w), f, why:`Reprise : ${fmtN(Math.round(r1+r2))} km courus sur les 2 dernières semaines pour ${fmtN(Math.round(plan2))} prévus`});
+  save(); setTimeout(() => { toast(`Semaine ajustée à ${Math.round(f*100)} % : reprise progressive`); ivResync(); }, 1200);
+}
+
 /* ---------------- demarrage ---------------- */
 load();
 applyWeekPrefs();
+try { autoReprise(); } catch(e){ console.warn('reprise', e); }
 history.replaceState({l:0}, '');
 $('#nav').addEventListener('click', e => { const b=e.target.closest('button[data-tab]'); if (b) go(b.dataset.tab); });
 const qp = new URLSearchParams(location.search).get('page'); if (TABS.some(t=>t[0]===qp)) V.tab = qp;
