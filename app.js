@@ -290,7 +290,7 @@ function readFitField(view, pos, baseType, size, littleEndian) {
    (donnees, ressenti + mood, pourquoi), plan adaptatif, onglet Objectif (temps, regularite,
    volume, cycles), onglet Profil (radar 6 axes, confiance), visuel "Ma semaine" partageable.
    ================================================================ */
-const APP_VERSION = 'v4.28.1';
+const APP_VERSION = 'v4.28.2';
 const STORE = 'merun_v3';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -2791,17 +2791,18 @@ function debriefOf(w){
   if (w.ppg.length){ if (ppg >= w.ppg.length) ok.push(`PPG ${ppg}/${w.ppg.length}.`); else { ko.push(`PPG ${ppg}/${w.ppg.length}.`); note -= 0.5*Math.min(2, w.ppg.length-ppg); } }
   const moods = done.map(s => S.fb[s.code] && S.fb[s.code].mood).filter(Boolean), low = moods.filter(m => m <= 2).length;
   if (low >= 2) ko.push(`Mood bas sur ${low} séances : surveille le sommeil et la charge pro.`);
-  note = Math.max(1, Math.round(note*2)/2);
+  /* v4.28.2 : aucune seance faite = 0 ; semaine entierement malade ou blessee = pas de note */
+  note = !cnt.length ? null : !done.length ? 0 : Math.max(1, Math.round(note*2)/2);
   const nw = PLAN[w.num], nKm = nw ? r1(nw.sessions.reduce((a,s)=>a+kmOf(s),0)) : 0, next = nw ? nw.sessions.map(s => ({t:s.title, d:`${DOW[s.day]} ${shortDate(s.date)}`, c:cueOf(s)})) : [];
   const jal = Object.entries(S.jal||{}).filter(([k,j]) => inWeek(j.date, w) && !j.sub).map(([k,j]) => j.l);
   return {note, ok, ko, next, km:r.km, pKm, rate, jal, nw, nKm};
 }
 window.dbOpen = num => { S.dbSeen = S.dbSeen || {}; S.dbSeen[num] = todayIso(); save(); openLayer('debrief', {week:num}); };
 function Debrief(l){
-  const w = PLAN.find(x => x.num===l.week); if (!w) return ''; const d = debriefOf(w), col = d.note >= 8 ? C.teal : d.note >= 6 ? C.amber : C.pink;
+  const w = PLAN.find(x => x.num===l.week); if (!w) return ''; const d = debriefOf(w), col = d.note == null ? C.muted : d.note >= 8 ? C.teal : d.note >= 6 ? C.amber : C.pink;
   const li = (a, c) => a.map(x => `<li style="margin-top:6px;font-size:13.5px;color:var(--body)"><span style="color:${c}">●</span> ${x}</li>`).join('');
   return `<div class="pad">${head('Debrief', wLab(w)+' · '+shortDate(w.start)+' → '+shortDate(weekEnd(w)))}
-    <div class="card row" style="justify-content:space-between"><div><div class="mono muted">Note de la semaine</div><div class="muted" style="font-size:12px;margin-top:4px">${fmtN(r1(d.km))} km sur ${fmtN(r1(d.pKm))} prévus</div></div><div class="anton" style="font-size:44px;color:${col}">${fmtN(d.note)}<span style="font-size:20px;color:${C.muted}">/10</span></div></div>
+    <div class="card row" style="justify-content:space-between"><div><div class="mono muted">Note de la semaine</div><div class="muted" style="font-size:12px;margin-top:4px">${fmtN(r1(d.km))} km sur ${fmtN(r1(d.pKm))} prévus</div></div>${d.note == null ? `<div class="muted" style="font-size:13px;text-align:right;max-width:45%">Pas de note : semaine malade ou blessé</div>` : `<div class="anton" style="font-size:44px;color:${col}">${fmtN(d.note)}<span style="font-size:20px;color:${C.muted}">/10</span></div>`}</div>
     ${d.jal.length ? `<div class="card" style="border:2px solid ${C.amber}"><div class="mono" style="color:${C.amber}">Jalons</div><ul style="list-style:none;padding:0;margin:4px 0 0">${li(d.jal, C.amber)}</ul></div>` : ''}
     ${d.ok.length ? `<div class="card"><div class="mono" style="color:${C.teal}">Réussi</div><ul style="list-style:none;padding:0;margin:4px 0 0">${li(d.ok, C.teal)}</ul></div>` : ''}
     ${d.ko.length ? `<div class="card"><div class="mono" style="color:${C.pink}">À améliorer</div><ul style="list-style:none;padding:0;margin:4px 0 0">${li(d.ko, C.pink)}</ul></div>` : ''}
@@ -2813,7 +2814,7 @@ function debriefCard(){
   let w = null; if (dow === 6 && now.getHours() >= 16) w = cw; else if (dow <= 1) w = PLAN[cw.num-2];
   if (!w || w.pre || (S.dbSeen||{})[w.num]) return '';
   const d = debriefOf(w);
-  return `<button class="card row" style="text-align:left;border:2px solid ${C.amber}" onclick="dbOpen(${w.num})"><span class="kdot" style="background:${C.amber}">${ico('check',20)}</span><span style="flex:1;min-width:0"><span class="mono" style="color:${C.amber};display:block">Debrief de la semaine ${wNo(w)}</span><span style="font-weight:700;display:block">${fmtN(d.note)}/10 · ${fmtN(r1(d.km))} km</span><span class="muted" style="font-size:12.5px">Réussi, à améliorer, et ta semaine prochaine.</span></span>${ico('next')}</button>`;
+  return `<button class="card row" style="text-align:left;border:2px solid ${C.amber}" onclick="dbOpen(${w.num})"><span class="kdot" style="background:${C.amber}">${ico('check',20)}</span><span style="flex:1;min-width:0"><span class="mono" style="color:${C.amber};display:block">Debrief de la semaine ${wNo(w)}</span><span style="font-weight:700;display:block">${d.note == null ? 'Pas de note' : fmtN(d.note)+'/10'} · ${fmtN(r1(d.km))} km</span><span class="muted" style="font-size:12.5px">Réussi, à améliorer, et ta semaine prochaine.</span></span>${ico('next')}</button>`;
 }
 
 /* ---- 4. Jalons ---- */
