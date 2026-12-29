@@ -290,7 +290,7 @@ function readFitField(view, pos, baseType, size, littleEndian) {
    (donnees, ressenti + mood, pourquoi), plan adaptatif, onglet Objectif (temps, regularite,
    volume, cycles), onglet Profil (radar 6 axes, confiance), visuel "Ma semaine" partageable.
    ================================================================ */
-const APP_VERSION = 'v4.28.0';
+const APP_VERSION = 'v4.28.1';
 const STORE = 'merun_v3';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -2734,7 +2734,7 @@ function checkinCard(){
 }
 
 /* ---- 2. Le mot du coach ---- */
-const zCat = s => { const z = mainZone(s); return ['EF','EFD','RECUP','OPEN'].includes(z) ? (s.kind==='sl' ? 'SL' : 'EF') : z==='SEUIL' ? 'SEUIL' : /^VMA/.test(z) ? 'VMA' : z; };
+const zCat = s => { if (s.kind==='sl') return 'SL'; const z = mainZone(s); return ['EF','EFD','RECUP','OPEN'].includes(z) ? (s.kind==='sl' ? 'SL' : 'EF') : z==='SEUIL' ? 'SEUIL' : /^VMA/.test(z) ? 'VMA' : z; };
 function cueOf(s){
   const z = mainZone(s), p = paceLabel(z, s.bloc, S.vc), cat = zCat(s);
   if (cat === 'EF') return 'Plafond 145. Les 2 premiers km très tranquilles, et dans les côtes ralentis autant qu\'il faut.';
@@ -2778,8 +2778,8 @@ function debriefOf(w){
   const ses = w.sessions, sick = ses.filter(s => skipOf(s) && ['maladie','douleur'].includes(skipOf(s).r));
   const cnt = ses.filter(s => !sick.includes(s)), done = cnt.filter(isDone), rate = cnt.length ? done.length/cnt.length : 1;
   const r = realWeek(w), pKm = ses.reduce((a,s)=>a+kmOf(s),0), sv1 = wkSV1(w), ppg = Math.min(w.ppg.length, ppgWeekDone(w));
-  const ok = [], ko = []; let note = 10;
-  note -= 4*(1-rate);
+  /* v4.28.1 : la regularite pese le plus : 0 seance faite = 2/10 au mieux */
+  const ok = [], ko = []; let note = 2 + 8*rate;
   if (rate === 1 && cnt.length) ok.push(`Toutes les séances faites (${done.length}/${cnt.length}).`);
   else if (cnt.length) ko.push(`${done.length}/${cnt.length} séances faites${ses.some(s => skipOf(s) && skipOf(s).r==='temps') ? ', dont des « pas le temps » : utilise le check-in pour faire une version courte plutôt que rien' : ''}.`);
   if (sick.length) ko.push(`${sick.length} séance(s) non faite(s) pour maladie ou douleur : pas comptées dans la note.`);
