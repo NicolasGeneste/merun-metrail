@@ -290,7 +290,7 @@ function readFitField(view, pos, baseType, size, littleEndian) {
    (donnees, ressenti + mood, pourquoi), plan adaptatif, onglet Objectif (temps, regularite,
    volume, cycles), onglet Profil (radar 6 axes, confiance), visuel "Ma semaine" partageable.
    ================================================================ */
-const APP_VERSION = 'v4.26.0';
+const APP_VERSION = 'v4.27.0';
 const STORE = 'merun_v3';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -370,6 +370,7 @@ const ico = (k, sz=21) => `<svg class="ico" viewBox="0 0 24 24" style="width:${s
 const TABS = [['home','Accueil','home'],['plan','Séances','list'],['goal','Objectif','target'],['profil','Profil','user'],['ppg','Corps','zap'],['plus','Plus','grid']];
 
 function render(){
+  try { retitle(); } catch(e){ console.warn('titres', e); }
   $('#nav').innerHTML = TABS.map(([k,l,i]) => `<button class="${V.tab===k?'on':''}" data-tab="${k}" aria-label="${l}">${ico(i)}<span>${l}</span></button>`).join('');
   $('#screen').innerHTML = ({home:Home,plan:Plan,goal:Goal,profil:Profil,ppg:PPG,plus:Plus})[V.tab]();
   /* animation d'entree seulement pour une couche qui vient d'etre ouverte (pas a chaque rendu) */
@@ -408,6 +409,24 @@ function scaleSteps(steps, f){
 const frozen = s => s.kind==='race' || s.kind==='test';
 function stepsOf(s){ const {f}=adjFactor(s); return (f===1 || frozen(s)) ? s.steps : scaleSteps(s.steps, f); }
 function kmOf(s){ const {f}=adjFactor(s); return (f===1 || frozen(s)) ? s.km : Math.round(s.km*f*10)/10; }
+/* v4.27 : titre aligne sur la seance ajustee (repetitions, duree totale, bloc "dont ...") */
+const tParse = v => { let m = v.match(/^(\d+) h(?: (\d{2}))?$/); if (m) return (+m[1]*60 + (+m[2]||0))*60; m = v.match(/^(\d+) min$/); return m ? +m[1]*60 : null; };
+const tFmt = sec => { const m = Math.max(5, Math.round(sec/300)*5); return m < 60 ? m+' min' : Math.floor(m/60)+' h'+(m%60 ? ' '+String(m%60).padStart(2,'0') : ''); };
+const repsOf = st => st.flatMap(x => x.rep ? [x.rep, ...repsOf(x.steps||[])] : []);
+function titleOf(s){
+  const t0 = s.title0 || s.title, {f} = adjFactor(s); if (f===1 || frozen(s) || !s.steps) return t0;
+  const so = s.steps, sn = stepsOf(s), ro = repsOf(so), rn = repsOf(sn); let i = 0, t = t0;
+  t = t.replace(/(\d+) × /g, (m, n) => { const k = i++; return ro[k]===+n && rn[k] ? rn[k]+' × ' : m; });
+  const qty = (v, num) => { const sec = tParse(v); if (sec) return tFmt(sec*num); const k = v.match(/^(\d+) km$/); return k ? Math.max(1, Math.round(+k[1]*num))+' km' : v; };
+  t = t.replace(/^(EF|Sortie longue) (\d+ h(?: \d{2})?|\d+ min|\d+ km)/, (m, a, v) => {
+    const r = /km$/.test(v) ? kmOf(s)/(s.km||1) : sessDur(s) / (flatSteps(so, s.bloc, S.vc).reduce((x,y)=>x+y.sec,0)||1); return a+' '+qty(v, r); });
+  const io = so.findIndex(x => !x.rep && x.k==='active' && !['EF','EFD','RECUP'].includes(x.z));
+  if (io >= 0) t = t.replace(/dont (\d+ h(?: \d{2})?|\d+ min|\d+ km) /, (m, v) => { const a = so[io], b = sn[io];
+    const r = a.t ? (b.t||a.t)/a.t : a.d ? (b.d||a.d)/a.d : 1; return 'dont '+qty(v, r)+' '; });
+  return t;
+}
+/* title0 = titre d'origine ; _tg = dernier titre genere. Si le titre a ete change ailleurs (ex. +1 repetition), il redevient l'origine. */
+function retitle(){ for (const s of ALL){ if (s._tg === undefined || s.title !== s._tg) s.title0 = s.title; s.title = s._tg = titleOf(s); } }
 function addAdj(from, days, f, why){ S.adj.push({id:'a'+Date.now(), from, to:addDays(from, days-1), f, why}); }
 const activeAdj = () => S.adj.filter(a => !a.off && a.to >= todayIso());
 
@@ -2620,6 +2639,7 @@ $('#fitInput').addEventListener('change', async e => {
    Le plan s'ajustait au ressenti, a la maladie et a la douleur, mais pas aux seances sautees
    faute de temps. Regle : au debut de chaque semaine, on compare les km reellement courus sur les
    14 jours precedents aux km prevus de ces 2 semaines.
+     (v4.27 : la semaine qui vient de finir compte double)
      - moins de 30 % : semaine a 70 % (repetitions, durees et km ; echauffements intacts)
      - de 30 a 60 %  : semaine a 80 %
    Garde-fou supplementaire : si la semaine passee a ete courue (au moins 30 % du prevu), la semaine
@@ -2631,7 +2651,8 @@ function autoReprise(){
   const id = 'rp-'+w.num; if (S.adj.some(a => a.id===id)) return;
   const p1 = PLAN.find(x => x.num===w.num-1), p2 = PLAN.find(x => x.num===w.num-2); if (!p1 || !p2 || p1.pre || p2.pre) return;
   const plan2 = (p1.km||0) + (p2.km||0); if (!(plan2 > 0)) return;
-  const r1 = realWeek(p1).km, r2 = realWeek(p2).km, ratio = (r1 + r2) / plan2;
+  /* v4.27 : la semaine qui vient de finir compte double (moyenne ponderee, cf. Williams et al., BJSM 2017) */
+  const r1 = realWeek(p1).km, r2 = realWeek(p2).km, ratio = (2*r1 + r2) / (2*(p1.km||0) + (p2.km||0));
   let f = ratio < 0.3 ? 0.7 : ratio < 0.6 ? 0.8 : 1;
   if (r1 >= 0.3*(p1.km||0) && w.km > 0) f = Math.min(f, 1.15*r1 / w.km);
   f = Math.max(0.6, Math.round(f*20)/20);
@@ -2641,10 +2662,21 @@ function autoReprise(){
   save(); setTimeout(() => { toast(`Semaine ajustée à ${Math.round(f*100)} % : reprise progressive`); ivResync(); }, 1200);
 }
 
+/* v4.27 : regle par seance. 8 jours ou plus sans courir : les 7 jours suivants sont allegees
+   (80 %, ou 70 % au-dela de 14 jours), quel que soit le moment de la semaine. */
+function autoGap(){
+  const t = todayIso(), last = [...S.acts.map(a => a.date), ...ALL.filter(isDone).map(x => x.date)].filter(d => d <= t).sort().pop(); if (!last) return;
+  const days = Math.round((d8(t) - d8(last)) / 864e5); if (days < 8) return;
+  const id = 'gap-'+last; if (S.adj.some(a => a.id===id)) return;
+  const f = days >= 14 ? 0.7 : 0.8;
+  S.adj.push({id, from:t, to:addDays(t, 6), f, why:`Reprise : ${days} jours sans courir`});
+  save(); setTimeout(() => { toast(`${days} jours sans courir : 7 jours à ${Math.round(f*100)} %`); ivResync(); }, 1400);
+}
+
 /* ---------------- demarrage ---------------- */
 load();
 applyWeekPrefs();
-try { autoReprise(); } catch(e){ console.warn('reprise', e); }
+try { autoReprise(); autoGap(); } catch(e){ console.warn('reprise', e); }
 history.replaceState({l:0}, '');
 $('#nav').addEventListener('click', e => { const b=e.target.closest('button[data-tab]'); if (b) go(b.dataset.tab); });
 const qp = new URLSearchParams(location.search).get('page'); if (TABS.some(t=>t[0]===qp)) V.tab = qp;
