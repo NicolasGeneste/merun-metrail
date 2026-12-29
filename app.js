@@ -290,7 +290,7 @@ function readFitField(view, pos, baseType, size, littleEndian) {
    (donnees, ressenti + mood, pourquoi), plan adaptatif, onglet Objectif (temps, regularite,
    volume, cycles), onglet Profil (radar 6 axes, confiance), visuel "Ma semaine" partageable.
    ================================================================ */
-const APP_VERSION = 'v4.28.2';
+const APP_VERSION = 'v4.28.3';
 const STORE = 'merun_v3';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -1529,9 +1529,10 @@ function radar(ax){
   const ring = v => ax.map((_,i)=>pt(i,v).map(x=>x.toFixed(1)).join(',')).join(' ');
   const poly = ax.map((a,i)=>pt(i,(a.score||0)/100).map(x=>x.toFixed(1)).join(',')).join(' ');
   return `<svg viewBox="-40 -6 380 316" style="width:100%;max-width:360px;display:block;margin:0 auto" role="img" aria-label="Radar : ${ax.map(a=>a.label+' '+(a.score??'non mesuré')).join(', ')}">
-    ${[1,2/3,1/3].map(v=>`<polygon points="${ring(v)}" fill="none" stroke="${C.surface2}" stroke-width="1.2"/>`).join('')}
-    ${ax.map((a,i)=>{ const [x,y]=pt(i,1); return `<line x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="${C.surface2}"${a.score==null?' stroke-dasharray="4 4"':''}/>`; }).join('')}
-    <polygon points="${poly}" fill="${C.teal}" fill-opacity=".22" stroke="${C.teal}" stroke-width="2.2" stroke-linejoin="round"/>
+    <polygon points="${poly}" fill="${C.teal}" fill-opacity=".2"/>
+    ${[[1,.55,1.4],[2/3,.4,1.1],[1/3,.4,1.1]].map(([v,o,w])=>`<polygon points="${ring(v)}" fill="none" stroke="${C.muted}" stroke-opacity="${o}" stroke-width="${w}"/>`).join('')}
+    ${ax.map((a,i)=>{ const [x,y]=pt(i,1); return `<line x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="${C.muted}" stroke-opacity=".4" stroke-width="1.1"${a.score==null?' stroke-dasharray="4 4"':''}/>`; }).join('')}
+    <polygon points="${poly}" fill="none" stroke="${C.teal}" stroke-width="2.2" stroke-linejoin="round"/>
     ${ax.map((a,i)=>{ if(a.score==null) return ''; const [x,y]=pt(i,a.score/100); return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5" fill="${scCol(a.score)}"/>`; }).join('')}
     ${ax.map((a,i)=>{ const [x,y]=pt(i,1.2); const anc = Math.abs(x-cx)<5?'middle':x>cx?'start':'end'; return `<text x="${x.toFixed(1)}" y="${(y+4).toFixed(1)}" text-anchor="${anc}" fill="${a.score==null?C.muted:C.body}" style="font:600 12.5px Inter">${a.label}${a.score==null?' ?':''}</text>`; }).join('')}
   </svg>`;
