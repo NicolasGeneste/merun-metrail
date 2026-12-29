@@ -290,7 +290,7 @@ function readFitField(view, pos, baseType, size, littleEndian) {
    (donnees, ressenti + mood, pourquoi), plan adaptatif, onglet Objectif (temps, regularite,
    volume, cycles), onglet Profil (radar 6 axes, confiance), visuel "Ma semaine" partageable.
    ================================================================ */
-const APP_VERSION = 'v4.28.4';
+const APP_VERSION = 'v4.28.5';
 const STORE = 'merun_v3';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -2498,16 +2498,24 @@ function histYearTable(years, arch){
   const ys = Object.keys(rows).sort(); if (!ys.length) return '';
   const max = Math.max(...ys.map(y=>rows[y].km)), best = ys.reduce((a,y)=>rows[y].km>rows[a].km?y:a, ys[0]);
   const cur = todayIso().slice(0,4);
-  return `<div class="card"><div class="mono muted">Par année</div>
+  /* v4.28.5 : classement des annees par km ; l'annee en cours se compare a la meilleure et a celle juste devant */
+  const rk = [...ys].sort((a,b) => rows[b].km - rows[a].km), rank = y => rk.indexOf(y)+1;
+  const ord = n => n===1 ? '1re' : n+'e';
+  let sum = '';
+  if (rows[cur]){ const r = rank(cur), ahead = r > 1 ? rk[r-2] : null, gap = ahead ? rows[ahead].km - rows[cur].km + 1 : 0;
+    sum = `<p style="font-size:13px;margin-top:10px;color:var(--body)"><b>${cur}</b> : ${rows[cur].km} km, <b>${ord(r)} année sur ${ys.length}</b>${ahead ? ` · encore ${gap} km pour passer devant ${ahead} (${rows[ahead].km} km)` : ' · ta meilleure année'}.</p>`; }
+  const prev = String(+cur-1);
+  if (rows[prev] && todayIso().slice(5) <= '01-31') sum += `<p style="font-size:13px;margin-top:6px;color:var(--body)"><b>Bilan ${prev}</b> : ${rows[prev].km} km en ${rows[prev].n} sorties, <b>${ord(rank(prev))} année sur ${ys.length}</b>${rank(prev)===1?' : ton record':''}.</p>`;
+  return `<div class="card"><div class="mono muted">Par année</div>${sum}
     <table style="width:100%;border-collapse:collapse;margin-top:10px;font-size:13px;table-layout:fixed"><colgroup><col style="width:44px"><col><col style="width:54px"><col style="width:78px"></colgroup>
       <thead><tr class="muted" style="font-size:11px;text-align:left"><th style="padding:4px 0;font-weight:600">Année</th><th style="font-weight:600">Volume</th><th style="text-align:right;font-weight:600">Sorties</th><th style="text-align:right;font-weight:600">Plus longue</th></tr></thead>
       <tbody>${ys.map(y=>{ const r=rows[y], col = r.arch ? 'rgba(154,163,178,.45)' : y===cur ? C.orange : C.teal;
         return `<tr style="border-top:1px solid var(--surface-2);${r.arch?'color:var(--muted)':''}">
-          <td style="padding:8px 8px 8px 0;font-weight:800;width:44px">${y}</td>
+          <td style="padding:8px 8px 8px 0;font-weight:800;width:44px">${y}<div class="muted" style="font-size:10.5px;font-weight:600">${ord(rank(y))}</div></td>
           <td style="padding:8px 8px 8px 0"><div style="display:grid;grid-template-columns:1fr 66px;align-items:center;gap:6px"><div style="height:10px"><span style="display:block;height:10px;border-radius:5px;background:${col};width:${Math.max(2,Math.round(r.km/max*100))}%"></span></div><span style="white-space:nowrap;font-weight:700">${r.km} km${y===best?' ★':''}</span></div></td>
           <td style="text-align:right;padding:8px 0">${r.n}</td>
           <td style="text-align:right;padding:8px 0;white-space:nowrap">${fmtN(r.long)} km</td></tr>`; }).join('')}</tbody></table>
-    <p class="muted" style="font-size:11.5px;margin-top:8px">${ys.some(y=>rows[y].arch)?'Gris : archive (totaux de l\'export Garmin), pour mémoire, hors profil. ':''}${ys.includes(cur)?cur+' en orange : année en cours. ':''}★ : ta plus grosse année.</p></div>`;
+    <p class="muted" style="font-size:11.5px;margin-top:8px">${ys.some(y=>rows[y].arch)?'Gris : archive (totaux de l\'export Garmin), pour mémoire, hors profil. ':''}${ys.includes(cur)?cur+' en orange : année en cours. ':''}★ : ta plus grosse année. Sous chaque année : son rang en km.</p></div>`;
 }
 function Hist(){
   const h = histS(), on = !!ivCode(), busy = V.hist, months = Object.keys(h.months).sort();
