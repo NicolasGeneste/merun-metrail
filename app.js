@@ -290,7 +290,7 @@ function readFitField(view, pos, baseType, size, littleEndian) {
    (donnees, ressenti + mood, pourquoi), plan adaptatif, onglet Objectif (temps, regularite,
    volume, cycles), onglet Profil (radar 6 axes, confiance), visuel "Ma semaine" partageable.
    ================================================================ */
-const APP_VERSION = 'v4.27.0';
+const APP_VERSION = 'v4.28.0';
 const STORE = 'merun_v3';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -395,7 +395,7 @@ function toast(msg){ const t=$('#toast'); t.textContent=msg; t.style.display='bl
    - allure trop rapide, motivation, conditions       -> plan inchange, conseil
    - "trop facile" 2 fois de suite sur seances cles   -> conseil : refaire un test (pas de hausse automatique)
    Les tests et les courses ne sont jamais modifies. */
-function adjFactor(s){ let f=1, a=null; for (const x of S.adj) if (!x.off && s.date>=x.from && s.date<=x.to && x.f<f){ f=x.f; a=x; } return {f,a}; }
+function adjFactor(s){ let f=1, a=null; if (s.xs) return {f, a}; /* v4.28 : une sortie en plus garde la duree choisie */ for (const x of S.adj) if (!x.off && s.date>=x.from && s.date<=x.to && x.f<f){ f=x.f; a=x; } return {f,a}; }
 function scaleSteps(steps, f){
   return steps.map(st => {
     if (st.rep) return {...st, rep:Math.max(1, Math.round(st.rep*f))};
@@ -407,14 +407,19 @@ function scaleSteps(steps, f){
   });
 }
 const frozen = s => s.kind==='race' || s.kind==='test';
-function stepsOf(s){ const {f}=adjFactor(s); return (f===1 || frozen(s)) ? s.steps : scaleSteps(s.steps, f); }
-function kmOf(s){ const {f}=adjFactor(s); return (f===1 || frozen(s)) ? s.km : Math.round(s.km*f*10)/10; }
+function stepsOfBase(s){ const {f}=adjFactor(s); return (f===1 || frozen(s)) ? s.steps : scaleSteps(s.steps, f); }
+function kmOfBase(s){ const {f}=adjFactor(s); return (f===1 || frozen(s)) ? s.km : Math.round(s.km*f*10)/10; }
+/* v4.28 : version choisie au check-in (courte ou allegee) */
+function stepsOf(s){ const o = (S.ovr||{})[s.code]; return o && !frozen(s) ? o.steps : stepsOfBase(s); }
+function kmOf(s){ const o = (S.ovr||{})[s.code]; return o && !frozen(s) ? o.km : kmOfBase(s); }
 /* v4.27 : titre aligne sur la seance ajustee (repetitions, duree totale, bloc "dont ...") */
 const tParse = v => { let m = v.match(/^(\d+) h(?: (\d{2}))?$/); if (m) return (+m[1]*60 + (+m[2]||0))*60; m = v.match(/^(\d+) min$/); return m ? +m[1]*60 : null; };
 const tFmt = sec => { const m = Math.max(5, Math.round(sec/300)*5); return m < 60 ? m+' min' : Math.floor(m/60)+' h'+(m%60 ? ' '+String(m%60).padStart(2,'0') : ''); };
 const repsOf = st => st.flatMap(x => x.rep ? [x.rep, ...repsOf(x.steps||[])] : []);
 function titleOf(s){
-  const t0 = s.title0 || s.title, {f} = adjFactor(s); if (f===1 || frozen(s) || !s.steps) return t0;
+  const t0 = s.title0 || s.title, {f} = adjFactor(s), ov = (S.ovr||{})[s.code];
+  if (ov && ov.title && !frozen(s)) return ov.title;
+  if ((f===1 && !ov) || frozen(s) || !s.steps) return t0;
   const so = s.steps, sn = stepsOf(s), ro = repsOf(so), rn = repsOf(sn); let i = 0, t = t0;
   t = t.replace(/(\d+) × /g, (m, n) => { const k = i++; return ro[k]===+n && rn[k] ? rn[k]+' × ' : m; });
   const qty = (v, num) => { const sec = tParse(v); if (sec) return tFmt(sec*num); const k = v.match(/^(\d+) km$/); return k ? Math.max(1, Math.round(+k[1]*num))+' km' : v; };
@@ -493,6 +498,10 @@ function Home(){
       <span style="font-weight:700;display:block">${esc(pend[pend.length-1].title)} · ${DOW[pend[pend.length-1].day]} ${shortDate(pend[pend.length-1].date)}</span><span class="muted" style="font-size:12.5px">Comment ça s'est passé ? Ton retour ajuste le plan.</span></span>${ico('next')}</button>` : ''}
     ${pend.length ? `<button class="muted" style="font-size:13px;text-align:left;padding:0 4px;text-decoration:underline" onclick="V.sk={code:'${pend[pend.length-1].code}',r:null,all:${pend.length>1}};openLayer('skip',{code:'${pend[pend.length-1].code}'})">Pas faite ? Malade, pas le temps… déclare-le</button>` : ''}
     ${adj ? adjBanner(adj) : ''}
+    ${debriefCard()}
+    ${jalCard()}
+    ${coachCard()}
+    ${checkinCard()}
     ${expressCard()}
     ${new Date().getHours()>=17 ? nightCard(true) : ''}
     ${(() => { const nw = PLAN[curWeek().num], dw = new Date().getDay(); return nw && wkOpen(nw) && (dw===6||dw===0) && !S.wk[nw.num] ? `<button class="card row" style="text-align:left;border:2px solid ${C.teal}" onclick="wkOpenSet(${nw.num})"><span class="kdot" style="background:${C.teal}">${ico('edit',20)}</span><span style="flex:1;min-width:0"><span class="mono" style="color:${C.teal};display:block">Semaine prochaine</span><span style="font-weight:700;display:block">${wLab(nw)} · ${fmtN(nw.km)} km prévus</span><span class="muted" style="font-size:12.5px">Une sortie en plus ou en moins ? Plus ou moins d'intensité ?</span></span>${ico('next')}</button>` : ''; })()}
@@ -552,6 +561,7 @@ function Plan(){
     ${adj ? adjBanner(adj) : ''}
     ${wkOpen(w) && !far ? `<button class="card row" style="text-align:left;border:2px solid ${S.wk[w.num]?C.teal:C.surface2}" onclick="wkOpenSet(${w.num})"><span class="kdot" style="background:${C.teal}">${ico('edit',20)}</span><span style="flex:1;min-width:0"><span style="font-weight:800;display:block">Ajuster ma semaine</span><span class="muted" style="font-size:12.5px">${wkSummary(w)||'Sorties en plus ou en moins, intensité'}</span></span>${ico('next',18)}</button>` : ''}
     ${(() => { const t = todayIso(), miss = w.sessions.filter(x => !isDone(x) && !skipOf(x) && x.date <= t); return miss.length && !far ? `<button class="card row" style="text-align:left" onclick="V.sk={code:'${miss[0].code}',r:'maladie',all:true};openLayer('skip',{code:'${miss[0].code}'})"><span class="kdot" style="background:${C.pink}">${ico('close',20)}</span><span style="flex:1;min-width:0"><span style="font-weight:800;display:block">Séances pas faites ?</span><span class="muted" style="font-size:12.5px">Malade, blessé, pas le temps : déclare-le, le plan s'adapte</span></span>${ico('next',18)}</button>` : ''; })()}
+    ${!w.pre && w.start <= todayIso() ? `<button class="card row" style="text-align:left" onclick="dbOpen(${w.num})"><span class="kdot" style="background:${C.amber}">${ico('check',20)}</span><span style="flex:1;min-width:0"><span style="font-weight:800;display:block">Debrief de la semaine</span><span class="muted" style="font-size:12.5px">Note, réussi, à améliorer, semaine prochaine</span></span>${ico('next',18)}</button>` : ''}
     ${wkOpen(w) && !far ? `<button class="card row" style="text-align:left" onclick="xsOpen(${w.num})"><span class="kdot" style="background:${C.orange}">${ico('arrow',20)}</span><span style="flex:1;min-width:0"><span style="font-weight:800;display:block">Ajouter une sortie</span><span class="muted" style="font-size:12.5px">Un footing EF en plus, avec des amis par exemple</span></span>${ico('next',18)}</button>` : ''}
     ${(() => { const ex = S.acts.map((a,i)=>[a,i]).filter(([a]) => !a.code && inWeek(a.date, w) && a.km > 1 && !w.sessions.some(s => s.date===a.date && !isDone(s))); return ex.length ? `<div class="card"><div class="mono muted">Hors plan</div>${ex.map(([a,i]) => `<div class="row" style="justify-content:space-between;gap:8px;margin-top:10px"><span style="font-size:13.5px;min-width:0"><b>${DOW[WDAYS[(d8(a.date).getDay()+6)%7]]} ${shortDate(a.date)}</b> · ${fmtN(a.km)} km${a.dur?' · '+fmtHMS(a.dur):''}${a.hr?' · FC '+a.hr:''}</span><button class="pill" style="flex:none;background:${C.surface2};font-size:12px;padding:8px 11px" onclick="xsAttach(${i})">Sortie en plus</button></div>`).join('')}<p class="muted" style="font-size:11.5px;margin-top:8px">Déjà comptées dans les km de la semaine. « Sortie en plus » les range dans ta semaine pour que tu puisses donner ton ressenti.</p></div>` : ''; })()}
     ${far ? `<div class="card"><div class="row" style="justify-content:space-between"><span style="font-weight:800">Semaine provisoire</span><span class="mono muted" style="font-size:10.5px">${w.sessions.length} séances</span></div>
@@ -744,6 +754,7 @@ window.commitFlow = () => {
   if (fl.zones && (s.kind==='foot'||s.kind==='sl') && ['EF','EFD'].includes(mainZone(s))){ const t = fl.zones.reduce((a,x)=>a+x,0), p = t ? Math.round((fl.zones[0]+fl.zones[1])/t*100) : null;
     if (p !== null && p < 50) V.verdict = {...V.verdict, ef:{p, hr:fl.hr}, m:(V.verdict.m||'')+' Ton ressenti est bon, mais ta FC dit que c\'était trop intense.'}; }
   if (/_vc[12]$/.test(s.code)){ const r = vcFromTests(); if (r){ V.verdict.vc = r; V.verdict.t = 'TESTS VC TERMINÉS'; V.verdict.c = C.teal; } }
+  try { jalCheck(); } catch(e){}
   save(); openLayer('verdict'); ivResync();
 };
 const PHYS = ['fatigue','sommeil','maladie','douleur'], EXT = ['chaleur','meteo','terrain','temps','technique'];
@@ -1948,7 +1959,7 @@ async function ivPull(silent){
     S.acts.push({date:a.date, km:a.km, dur:a.dur, hr:a.hr, zones:a.zones, det:a.det||null, iv:a.id, src:'intervals', name:a.name||null}); n++;
   }
   const ra = d.acts || []; st.detDiag = {at:new Date().toISOString(), n:ra.length, det:ra.filter(a=>a.det).length, sk:(ra.find(a=>a.sk)||{}).sk||null};
-  st.lastPull = t; save();
+  st.lastPull = t; try { autoReprise(); autoGap(); jalCheck(); } catch(e){ console.warn('reprise', e); } save();
   const waiting = pending().filter(s => S.acts.some(a => !a.code && Math.abs(daysTo(a.date)-daysTo(s.date))<=1)).length;
   if (!silent || n) toast(n ? `✓ ${n} sortie(s) récupérée(s)${waiting?' · valide ta séance avec ton ressenti':''}` : upd ? '✓ Détails des sorties complétés' : 'Aucune nouvelle sortie');
   return n;
@@ -2597,7 +2608,7 @@ function Bilan(l){
     <button class="pill" style="background:${C.teal};color:${C.bg};padding:16px" onclick="bilanCopy()">Copier le bilan et ma question</button>
     <p class="muted" style="font-size:11.5px">Le texte n'est envoyé nulle part : il est seulement copié, avec ta question à la fin. Colle-le ensuite dans le projet « Entraînement » sur Claude.</p></div>`;
 }
-Object.assign(LAYER, {cycles:Cycles, params:Params, perfs:Perfs, share:Share, acts:Acts, methods:Methods, myvid:MyVid, montre:Montre, wkset:WkSet, hist:Hist, bilan:Bilan, move:Move, lib:Lib, xsadd:XsAdd, skip:Skip});
+Object.assign(LAYER, {cycles:Cycles, params:Params, perfs:Perfs, share:Share, acts:Acts, methods:Methods, myvid:MyVid, montre:Montre, wkset:WkSet, hist:Hist, bilan:Bilan, move:Move, lib:Lib, xsadd:XsAdd, skip:Skip, checkin:Checkin, debrief:Debrief});
 Object.assign(window,{openLayer,closeLayer,closeAll,render,go,parseDur,curWeek,download,toast});
 
 /* ---------------- import .fit ----------------
@@ -2635,6 +2646,205 @@ $('#fitInput').addEventListener('change', async e => {
   save(); render(); toast(n ? `✓ ${n} activité(s)${matched?` · ${matched} séance(s) cochée(s)`:''}` : 'Aucune nouvelle activité lisible');
 });
 
+/* ---------------- Coach (v4.28) ----------------
+   1. Check-in avant la seance : forme, sommeil, temps disponible saisi librement.
+      Propositions : seance prevue, version courte qui tient dans le temps dispo, version allegee (-25 %),
+      echange avec le prochain footing de la semaine. Stockage : S.ci[code], S.ovr[code] = {steps, km, title?}.
+   2. Le mot du coach (accueil) : message du jour tire des donnees (but de la seance, rappel de la
+      derniere seance du meme type, relance apres une coupure, serie, PPG).
+   3. Debrief automatique de la semaine (dimanche soir, ou lundi/mardi pour la semaine passee).
+   4. Jalons (pas de badges) : records de distance et de duree, semaines a X km, semaines completes
+      d'affilee, km cumules, derive sous 5 % sur 45 min. S.jal = {cle: {date, l}}. */
+const ciOf = s => (S.ci||{})[s.code] || null;
+const ovrOf = s => (S.ovr||{})[s.code] || null;
+const stepsDur = (st, s) => flatSteps(st, s.bloc, S.vc).reduce((a,x)=>a+x.sec, 0);
+/* Version qui tient dans `sec` secondes, a partir de la seance actuelle (allegements compris) */
+function shortSteps(s, sec){
+  const base = stepsOfBase(s), d0 = stepsDur(base, s); if (sec >= d0) return null;
+  const act = base.filter(x => x.rep || x.k==='active');
+  /* footing ou sortie longue d'un seul bloc : duree exacte */
+  if (act.length === 1 && !act[0].rep && ['EF','EFD','RECUP'].includes(act[0].z)){
+    const other = d0 - (act[0].t||0), t = Math.max(600, Math.round((sec - other)/60)*60);
+    return {steps: base.map(x => x === act[0] ? {...x, t, n:x.n.replace(/\d+ h( \d{2})?|\d+ min/, tFmt(t))} : x)};
+  }
+  const shrink = st => st.map(x => x.k==='warmup' && x.t ? {...x, t:Math.min(x.t, 900)} : x.k==='cooldown' && x.t ? {...x, t:Math.min(x.t, 300)} : x);
+  for (const pre of [st => st, shrink]) for (let f = 1; f >= 0.3; f -= 0.05){
+    const st = scaleSteps(pre(base), f); if (stepsDur(st, s) <= sec) return {steps: st};
+  }
+  if (sec < 900) return null;
+  return {steps: [{n:`EF ${tFmt(sec)}`, k:'active', z:'EF', t:Math.round(sec/60)*60}], title:`EF ${tFmt(sec)} (à la place)`};
+}
+function ovrMake(s, o){ if (!o) return null; const d0 = stepsDur(stepsOfBase(s), s) || 1;
+  return {...o, km: Math.round(kmOfBase(s) * stepsDur(o.steps, s) / d0 * 10) / 10}; }
+/* Le prochain footing de la semaine, non fait, pour un echange */
+const swapCand = s => { const w = PLAN[s.week-1]; return w ? w.sessions.find(x => x.date > s.date && x.kind==='foot' && !isDone(x) && !skipOf(x) && !x.xs) : null; };
+
+window.ciOpen = code => { const s = ALL.find(x => x.code===code); const c = ciOf(s) || {};
+  V.ci = {code, forme:c.forme||null, sommeil:c.sommeil||null, dispo:c.dispo||'', pick:null}; openLayer('checkin'); };
+window.ciPick = (k, v) => { const d = $('#ciDispo'); if (d) V.ci.dispo = d.value; V.ci[k] = v; if (k !== 'pick') V.ci.pick = null; render(); };
+const baseTitle = s => { const o = (S.ovr||{})[s.code]; if (!o) return s.title; delete S.ovr[s.code]; const t = titleOf(s); S.ovr[s.code] = o; return t; };
+function ciOptions(s){
+  const c = V.ci, dur = stepsDur(stepsOfBase(s), s), min = parseInt(c.dispo, 10), sec = min > 0 ? min*60 : null, opts = [];
+  const tired = (c.forme && c.forme <= 2) || c.sommeil === 'mal';
+  if (!sec || sec >= dur) opts.push({k:'plan', t:'Séance prévue', d:`${esc(baseTitle(s))} · ${fmtDur(dur)}`, rec: !tired});
+  if (sec && sec < dur){ const o = shortSteps(s, sec);
+    if (o) opts.push({k:'short', t: o.title ? 'Footing à la place' : 'Version courte', d: o.title ? `Pas assez de temps pour la séance : ${o.title.replace(' (à la place)','')} sous 145` : `Tient dans tes ${min} min : ${fmtDur(stepsDur(o.steps, s))}`, rec: !tired || !isKey(s), o}); }
+  if (tired){
+    const o = {steps: scaleSteps(stepsOfBase(s), 0.75)}, ds = stepsDur(o.steps, s);
+    if (!sec || ds <= sec) opts.push({k:'light', t:'Version allégée (-25 %)', d:`${fmtDur(ds)} · moins de répétitions ou plus court`, rec: true, o});
+    const sw = isKey(s) && swapCand(s); if (sw) opts.push({k:'swap', t:`Échanger avec ${esc(sw.title)}`, d:`Footing aujourd'hui, ${esc(baseTitle(s))} le ${DOW[sw.day]} ${shortDate(sw.date)}`, rec: true, sw});
+  }
+  if (!opts.length) opts.push({k:'skip', t:'Pas de séance possible', d:'Moins de 15 min : garde ton énergie pour la prochaine.', rec:true});
+  /* une seule recommandation : la premiere marquee */
+  let seen = false; opts.forEach(o => { if (o.rec && !seen) seen = true; else o.rec = false; });
+  return opts;
+}
+function Checkin(){
+  const c = V.ci; if (!c) return ''; const s = ALL.find(x => x.code===c.code); if (!s) return '';
+  const chip = (on, lab, js) => `<button class="pill" style="padding:9px 13px;font-size:13px;background:${on?C.teal:C.surface2};color:${on?C.bg:'inherit'}" onclick="${js}">${lab}</button>`;
+  const ready = c.forme && c.sommeil, opts = ready ? ciOptions(s) : [];
+  return `<div class="pad">${head('Check-in', esc(baseTitle(s))+' · '+DOW[s.day]+' '+shortDate(s.date))}
+    <div class="card"><div class="mono muted">Comment tu te sens ?</div><div class="row" style="gap:6px;flex-wrap:wrap;margin-top:10px">${MOOD.map((m,i) => chip(c.forme===i+1, m, `ciPick('forme',${i+1})`)).join('')}</div></div>
+    <div class="card"><div class="mono muted">Ta nuit</div><div class="row" style="gap:6px;margin-top:10px">${[['bien','Bien dormi'],['moyen','Moyen'],['mal','Mal dormi']].map(([k,l]) => chip(c.sommeil===k, l, `ciPick('sommeil','${k}')`)).join('')}</div></div>
+    <div class="card"><div class="field" style="border:0"><label for="ciDispo">Temps dispo (min)</label><input id="ciDispo" inputmode="numeric" value="${esc(String(c.dispo||''))}" placeholder="${Math.round(stepsDur(stepsOfBase(s), s)/60)}" onchange="V.ci.dispo=this.value;V.ci.pick=null;setTimeout(render,0)"></div>
+      <div class="muted" style="font-size:11.5px">Séance prévue : ${fmtDur(stepsDur(stepsOfBase(s), s))}. Laisse vide si tu as le temps.</div></div>
+    ${ready ? `<div class="mono muted" style="margin:4px 4px 0">Ma proposition</div>${opts.map((o,i) => `<button class="card row" style="text-align:left;${(c.pick===i || (c.pick===null && o.rec))?`border:2px solid ${C.teal}`:''}" onclick="ciPick('pick',${i})">
+        <span style="flex:1;min-width:0"><span style="font-weight:800;display:block">${o.t}${o.rec?` <span class="badge" style="background:rgba(0,212,184,.16);color:${C.teal}">conseillé</span>`:''}</span><span class="muted" style="font-size:12.5px">${o.d}</span></span></button>`).join('')}
+      <button class="pill" style="background:${C.orange};color:${C.bg};padding:16px" onclick="ciSave()">C'est parti</button>
+      ${(c.forme && c.forme <= 2) || c.sommeil==='mal' ? `<p class="muted" style="font-size:11.5px">Fatigué ou mal dormi : sur une séance clé, mieux vaut l'alléger ou l'échanger que la rater. Si tu es malade, déclare-la non faite.</p>` : ''}` : `<p class="muted" style="font-size:12px">Réponds aux deux questions pour voir ma proposition.</p>`}</div>`;
+}
+window.ciSave = () => {
+  const c = V.ci, s = ALL.find(x => x.code===c.code); if (!s || !c.forme || !c.sommeil) return;
+  const opts = ciOptions(s), i = c.pick !== null ? c.pick : Math.max(0, opts.findIndex(o => o.rec)), o = opts[i];
+  S.ci = S.ci || {}; S.ovr = S.ovr || {};
+  S.ci[s.code] = {date:todayIso(), forme:c.forme, sommeil:c.sommeil, dispo:parseInt(c.dispo,10)||null, choix:o.k};
+  delete S.ovr[s.code];
+  if (o.k === 'short' || o.k === 'light') S.ovr[s.code] = ovrMake(s, o.o);
+  if (o.k === 'swap'){ S.mv = S.mv || {}; const d1 = s.date, d2 = o.sw.date; S.mv[s.code] = d2; S.mv[o.sw.code] = d1; }
+  applyWeekPrefs(); save(); closeLayer();
+  toast({plan:'✓ Séance prévue, bonne sortie', short:'✓ Version courte envoyée', light:'✓ Version allégée envoyée', swap:'✓ Séances échangées', skip:'OK, repos aujourd\'hui'}[o.k]);
+  if (o.k === 'skip'){ V.sk = {code:s.code, r:'temps', all:false}; setTimeout(() => openLayer('skip',{code:s.code}), 300); return; }
+  ivResync();
+};
+function checkinCard(){
+  const t = todayIso(), s = ALL.find(x => x.date===t && !isDone(x) && !skipOf(x) && !frozen(x)); if (!s) return '';
+  const c = ciOf(s);
+  if (c && c.date === t) return `<button class="card row" style="text-align:left" onclick="ciOpen('${s.code}')"><span class="kdot" style="background:${C.teal}">${ico('check',20)}</span><span style="flex:1;min-width:0"><span class="mono" style="color:${C.teal};display:block">Check-in fait</span><span style="font-weight:700;display:block">${esc(s.title)}</span><span class="muted" style="font-size:12.5px">${{plan:'Séance prévue',short:'Version courte',light:'Version allégée',swap:'Échangée avec un footing',skip:'Pas de séance'}[c.choix]||''} · modifier</span></span>${ico('next')}</button>`;
+  return `<button class="card row" style="text-align:left;border:2px solid ${C.teal}" onclick="ciOpen('${s.code}')"><span class="kdot" style="background:${C.teal}">${ico('activity',20)}</span><span style="flex:1;min-width:0"><span class="mono" style="color:${C.teal};display:block">Check-in du jour</span><span style="font-weight:700;display:block">${esc(s.title)}</span><span class="muted" style="font-size:12.5px">Forme, nuit, temps dispo : j'adapte la séance.</span></span>${ico('next')}</button>`;
+}
+
+/* ---- 2. Le mot du coach ---- */
+const zCat = s => { const z = mainZone(s); return ['EF','EFD','RECUP','OPEN'].includes(z) ? (s.kind==='sl' ? 'SL' : 'EF') : z==='SEUIL' ? 'SEUIL' : /^VMA/.test(z) ? 'VMA' : z; };
+function cueOf(s){
+  const z = mainZone(s), p = paceLabel(z, s.bloc, S.vc), cat = zCat(s);
+  if (cat === 'EF') return 'Plafond 145. Les 2 premiers km très tranquilles, et dans les côtes ralentis autant qu\'il faut.';
+  if (cat === 'SL') { const b = flatSteps(stepsOf(s), s.bloc, S.vc).find(x => ['AM','SEMI'].includes(x.z));
+    return b ? `Sous 145 sauf les blocs ${ZLABEL[b.z].toLowerCase()} (${paceLabel(b.z, s.bloc, S.vc)}/km). Pars lentement, ce sont eux qui comptent.` : 'Sous 145 du début à la fin. Montre chargée, de l\'eau si tu dépasses 1 h 15.'; }
+  if (cat === 'SEUIL') return `Seuil à ${p}/km, FC jusqu'à 170 maxi. Si elle dépasse sur le dernier bloc, ralentis de 5 s/km plutôt que de forcer. 20 min d'échauffement complètes.`;
+  if (cat === 'VMA') return `Fractions à ${p}/km, pas plus vite : la régularité compte plus que la vitesse. Récup en trottinant.`;
+  return p ? `Allure cible ${p}/km.` : '';
+}
+/* Derniere seance faite du meme type, avec detail */
+function lastSame(s){ const cat = zCat(s);
+  return ALL.filter(x => x.code !== s.code && x.date < todayIso() && isDone(x) && zCat(x) === cat && actOf(x.code) && actOf(x.code).det).pop() || null; }
+function memoryOf(s){ const x = lastSame(s); if (!x) return ''; const D = actOf(x.code).det, cat = zCat(s), when = `${DOW[x.day]} ${shortDate(x.date)}`;
+  if (cat === 'EF' || cat === 'SL'){ if (D.u145 == null) return '';
+    return D.u145 >= 75 ? `Ta dernière (${when}) : ${D.u145} % sous 145. Refais pareil.` : `Ta dernière (${when}) : seulement ${D.u145} % sous 145. Ralentis dès que l'alarme sonne, même si tu parles.`; }
+  if (cat === 'SEUIL' || cat === 'VMA'){ if (!D.hmax) return '';
+    return D.hmax > 172 ? `Ta dernière (${when}) : FC montée à ${D.hmax}. Pars un peu plus prudemment sur les premières.` : `Ta dernière (${when}) : FC maxi ${D.hmax}, bien contrôlée. Même plan.`; }
+  return ''; }
+function lastRunDate(){ const t = todayIso(); return [...S.acts.map(a => a.date), ...ALL.filter(isDone).map(x => x.date)].filter(d => d <= t).sort().pop() || null; }
+function streak(){ let n = 0; const past = ALL.filter(x => x.date < todayIso() && x.week > PRE).reverse();
+  for (const x of past){ if (isDone(x)) n++; else if (skipOf(x) && ['maladie','douleur'].includes(skipOf(x).r)) continue; else break; } return n; }
+function coachLines(){
+  const t = todayIso(), L = [], w = curWeek(), dow = (new Date().getDay()+6)%7;
+  const s = ALL.find(x => x.date===t && !isDone(x) && !skipOf(x));
+  const last = lastRunDate(), gap = last ? Math.round((d8(t) - d8(last))/864e5) : null;
+  if (gap !== null && gap >= 3 && !isDone(ALL.find(x => x.date===t) || {code:''})) L.push(`${gap} jours sans courir. La régularité compte plus que tout : même 30 min aujourd'hui, ça compte. Le check-in te fait une version qui tient dans ton temps.`);
+  if (s){ L.push(`Aujourd'hui, ${esc(s.title)}. ${cueOf(s)}`); const m = memoryOf(s); if (m) L.push(m); }
+  else if (ALL.some(x => x.date===t && isDone(x))) L.push('Séance du jour faite. Le reste de la journée sert à récupérer : mange, dors, et ta routine du soir.');
+  else { const n = nextSession(); L.push(`Pas de course aujourd'hui. Prochaine : ${esc(n.title)}, ${DOW[n.day]} ${shortDate(n.date)}`); }
+  const k = streak(); if (k >= 3) L.push(`${k} séances d'affilée faites. C'est ça qui construit ton marathon.`);
+  if (w && !w.pre && w.ppg.length && dow >= 3){ const p = ppgWeekDone(w); if (p < w.ppg.length) L.push(`PPG : ${p}/${w.ppg.length} cette semaine. 10 min express après ton prochain footing suffisent.`); }
+  return L.slice(0, 3);
+}
+function coachCard(){ const L = coachLines(); if (!L.length) return '';
+  return `<div class="card" style="border-left:4px solid ${C.orange}"><div class="mono" style="color:${C.orange}">Le mot du coach</div>
+    ${L.map((x,i) => `<p style="font-size:${i?13:14}px;margin-top:${i?6:8}px;color:${i?'var(--body)':'inherit'};${i?'':'font-weight:600'}">${x}</p>`).join('')}</div>`; }
+
+/* ---- 3. Debrief de la semaine ---- */
+function wkSV1(w){ let zt = 0, z = 0; for (const a of S.acts) if (inWeek(a.date, w) && a.zones){ zt += a.zones.reduce((x,y)=>x+y,0); z += a.zones[0]+a.zones[1]; } return zt ? Math.round(z/zt*100) : null; }
+function debriefOf(w){
+  const ses = w.sessions, sick = ses.filter(s => skipOf(s) && ['maladie','douleur'].includes(skipOf(s).r));
+  const cnt = ses.filter(s => !sick.includes(s)), done = cnt.filter(isDone), rate = cnt.length ? done.length/cnt.length : 1;
+  const r = realWeek(w), pKm = ses.reduce((a,s)=>a+kmOf(s),0), sv1 = wkSV1(w), ppg = Math.min(w.ppg.length, ppgWeekDone(w));
+  const ok = [], ko = []; let note = 10;
+  note -= 4*(1-rate);
+  if (rate === 1 && cnt.length) ok.push(`Toutes les séances faites (${done.length}/${cnt.length}).`);
+  else if (cnt.length) ko.push(`${done.length}/${cnt.length} séances faites${ses.some(s => skipOf(s) && skipOf(s).r==='temps') ? ', dont des « pas le temps » : utilise le check-in pour faire une version courte plutôt que rien' : ''}.`);
+  if (sick.length) ko.push(`${sick.length} séance(s) non faite(s) pour maladie ou douleur : pas comptées dans la note.`);
+  if (sv1 != null){ if (sv1 >= 78) ok.push(`${sv1} % du temps sous 150 (cible environ 80 %).`); else { ko.push(`${sv1} % du temps sous 150, pour environ 80 % visés : trop de temps au-dessus de 150, surtout sur les footings à surveiller.`); note -= Math.min(2, (80-sv1)/5); } }
+  for (const s of done){ const a = actOf(s.code), D = a && a.det; if (!D) continue; const cat = zCat(s);
+    if (cat === 'SEUIL' && D.hmax > 172){ ko.push(`${esc(s.title)} : FC montée à ${D.hmax}, au-dessus de ton seuil de 170.`); note -= 0.5; }
+    if ((cat === 'EF') && D.drift && D.drift.pct != null && D.drift.pct < 5 && (D.drift.to - D.drift.from) >= 30) ok.push(`${esc(s.title)} : dérive de ${D.drift.pct > 0 ? '+' : ''}${fmtN(D.drift.pct)} %, endurance solide.`);
+    if ((cat === 'EF' || cat === 'SL') && D.u145 != null && D.u145 < 50) ko.push(`${esc(s.title)} : seulement ${D.u145} % sous 145.`); }
+  if (w.ppg.length){ if (ppg >= w.ppg.length) ok.push(`PPG ${ppg}/${w.ppg.length}.`); else { ko.push(`PPG ${ppg}/${w.ppg.length}.`); note -= 0.5*Math.min(2, w.ppg.length-ppg); } }
+  const moods = done.map(s => S.fb[s.code] && S.fb[s.code].mood).filter(Boolean), low = moods.filter(m => m <= 2).length;
+  if (low >= 2) ko.push(`Mood bas sur ${low} séances : surveille le sommeil et la charge pro.`);
+  note = Math.max(1, Math.round(note*2)/2);
+  const nw = PLAN[w.num], nKm = nw ? r1(nw.sessions.reduce((a,s)=>a+kmOf(s),0)) : 0, next = nw ? nw.sessions.map(s => ({t:s.title, d:`${DOW[s.day]} ${shortDate(s.date)}`, c:cueOf(s)})) : [];
+  const jal = Object.entries(S.jal||{}).filter(([k,j]) => inWeek(j.date, w) && !j.sub).map(([k,j]) => j.l);
+  return {note, ok, ko, next, km:r.km, pKm, rate, jal, nw, nKm};
+}
+window.dbOpen = num => { S.dbSeen = S.dbSeen || {}; S.dbSeen[num] = todayIso(); save(); openLayer('debrief', {week:num}); };
+function Debrief(l){
+  const w = PLAN.find(x => x.num===l.week); if (!w) return ''; const d = debriefOf(w), col = d.note >= 8 ? C.teal : d.note >= 6 ? C.amber : C.pink;
+  const li = (a, c) => a.map(x => `<li style="margin-top:6px;font-size:13.5px;color:var(--body)"><span style="color:${c}">●</span> ${x}</li>`).join('');
+  return `<div class="pad">${head('Debrief', wLab(w)+' · '+shortDate(w.start)+' → '+shortDate(weekEnd(w)))}
+    <div class="card row" style="justify-content:space-between"><div><div class="mono muted">Note de la semaine</div><div class="muted" style="font-size:12px;margin-top:4px">${fmtN(r1(d.km))} km sur ${fmtN(r1(d.pKm))} prévus</div></div><div class="anton" style="font-size:44px;color:${col}">${fmtN(d.note)}<span style="font-size:20px;color:${C.muted}">/10</span></div></div>
+    ${d.jal.length ? `<div class="card" style="border:2px solid ${C.amber}"><div class="mono" style="color:${C.amber}">Jalons</div><ul style="list-style:none;padding:0;margin:4px 0 0">${li(d.jal, C.amber)}</ul></div>` : ''}
+    ${d.ok.length ? `<div class="card"><div class="mono" style="color:${C.teal}">Réussi</div><ul style="list-style:none;padding:0;margin:4px 0 0">${li(d.ok, C.teal)}</ul></div>` : ''}
+    ${d.ko.length ? `<div class="card"><div class="mono" style="color:${C.pink}">À améliorer</div><ul style="list-style:none;padding:0;margin:4px 0 0">${li(d.ko, C.pink)}</ul></div>` : ''}
+    ${d.next.length ? `<div class="card"><div class="mono muted">Semaine prochaine${d.nw ? ' · '+fmtN(d.nKm)+' km' : ''}</div>${d.next.map(x => `<div style="margin-top:10px"><div style="font-weight:700;font-size:13.5px">${x.d} · ${esc(x.t)}</div><div class="muted" style="font-size:12.5px;margin-top:2px">${x.c}</div></div>`).join('')}</div>` : ''}
+    <p class="muted" style="font-size:11.5px">Debrief automatique, calculé par règles à partir de tes données. Pour une analyse fine, copie le bilan pour Claude.</p></div>`;
+}
+function debriefCard(){
+  const now = new Date(), dow = (now.getDay()+6)%7, cw = curWeek(); if (!cw || cw.pre) return '';
+  let w = null; if (dow === 6 && now.getHours() >= 16) w = cw; else if (dow <= 1) w = PLAN[cw.num-2];
+  if (!w || w.pre || (S.dbSeen||{})[w.num]) return '';
+  const d = debriefOf(w);
+  return `<button class="card row" style="text-align:left;border:2px solid ${C.amber}" onclick="dbOpen(${w.num})"><span class="kdot" style="background:${C.amber}">${ico('check',20)}</span><span style="flex:1;min-width:0"><span class="mono" style="color:${C.amber};display:block">Debrief de la semaine ${wNo(w)}</span><span style="font-weight:700;display:block">${fmtN(d.note)}/10 · ${fmtN(r1(d.km))} km</span><span class="muted" style="font-size:12.5px">Réussi, à améliorer, et ta semaine prochaine.</span></span>${ico('next')}</button>`;
+}
+
+/* ---- 4. Jalons ---- */
+function jalCheck(){
+  S.jal = S.jal || {}; const first = !S.jalInit, add = (k, date, l) => { if (!S.jal[k]) S.jal[k] = {date, l, seen:first}; };
+  const acts = S.acts.filter(a => a.date >= OFF_START && a.km > 0).sort((a,b) => a.date.localeCompare(b.date));
+  let maxKm = 0, maxDur = 0, cum = 0;
+  for (const a of acts){ cum += a.km;
+    const top = (arr, ok) => arr.filter(ok).pop();
+    const kk = [15,20,25,30,35].filter(k => a.km >= k && maxKm < k);
+    kk.forEach((k,i) => { add('km'+k, a.date, `Première sortie de ${k} km (${fmtN(r1(a.km))} km)`); if (i < kk.length-1) { S.jal['km'+k].seen = true; S.jal['km'+k].sub = true; } });
+    const mm = [90,120,150,180].filter(m => (a.dur||0) >= m*60 && maxDur < m*60);
+    mm.forEach((m,i) => { add('dur'+m, a.date, `Première sortie de ${tFmt(m*60)}`); if (i < mm.length-1) { S.jal['dur'+m].seen = true; S.jal['dur'+m].sub = true; } });
+    for (const c of [250,500,750,1000]) if (cum >= c && cum - a.km < c) add('cum'+c, a.date, `${c} km depuis le départ de la prépa`);
+    maxKm = Math.max(maxKm, a.km); maxDur = Math.max(maxDur, a.dur||0);
+    const D = a.det; if (D && D.drift && D.drift.pct != null && Math.abs(D.drift.pct) < 5 && (D.drift.to - D.drift.from) >= 45) add('drift45', a.date, `Dérive sous 5 % sur ${D.drift.to - D.drift.from} min continues`);
+  }
+  let run = 0;
+  for (const w of OFF){ if (weekEnd(w) >= todayIso()) break; const r = realWeek(w).km;
+    const wk = [40,50,60,70].filter(k => r >= k && !S.jal['wk'+k]); wk.forEach((k,i) => { add('wk'+k, weekEnd(w), `Première semaine à ${k} km (${fmtN(r1(r))} km)`); if (i < wk.length-1) { S.jal['wk'+k].seen = true; S.jal['wk'+k].sub = true; } });
+    const cnt = w.sessions.filter(s => !(skipOf(s) && ['maladie','douleur'].includes(skipOf(s).r)));
+    run = cnt.length && cnt.every(isDone) ? run + 1 : 0;
+    for (const n of [2,4,8,12]) if (run === n) add('full'+n+'-'+w.num, weekEnd(w), `${n} semaines complètes d'affilée`);
+  }
+  if (first) S.jalInit = true;
+}
+function jalCard(){ const lim = addDays(todayIso(), -4), j = Object.entries(S.jal||{}).filter(([k,x]) => !x.seen && x.date >= lim).sort((a,b) => b[1].date.localeCompare(a[1].date))[0];
+  if (!j) return '';
+  return `<div class="card row" style="border:2px solid ${C.amber};justify-content:space-between;gap:10px"><div style="min-width:0"><div class="mono" style="color:${C.amber}">Jalon atteint · ${shortDate(j[1].date)}</div><div style="font-weight:700;margin-top:4px">${esc(j[1].l)}</div></div>
+    <button class="pill" style="background:${C.surface2};padding:9px 13px;font-size:12.5px;flex:none" onclick="S.jal['${j[0]}'].seen=true;save();render()">OK</button></div>`; }
+
 /* ---------------- Reprise automatique (v4.26) ----------------
    Le plan s'ajustait au ressenti, a la maladie et a la douleur, mais pas aux seances sautees
    faute de temps. Regle : au debut de chaque semaine, on compare les km reellement courus sur les
@@ -2648,7 +2858,7 @@ $('#fitInput').addEventListener('change', async e => {
    Une seule decision par semaine (id rp-N), annulable depuis l'accueil comme tout allegement. */
 function autoReprise(){
   const w = curWeek(); if (!w || w.pre || w.num < 3) return;
-  const id = 'rp-'+w.num; if (S.adj.some(a => a.id===id)) return;
+  const id = 'rp-'+w.num, old = S.adj.find(a => a.id===id); if (old && old.off) return;
   const p1 = PLAN.find(x => x.num===w.num-1), p2 = PLAN.find(x => x.num===w.num-2); if (!p1 || !p2 || p1.pre || p2.pre) return;
   const plan2 = (p1.km||0) + (p2.km||0); if (!(plan2 > 0)) return;
   /* v4.27 : la semaine qui vient de finir compte double (moyenne ponderee, cf. Williams et al., BJSM 2017) */
@@ -2656,9 +2866,12 @@ function autoReprise(){
   let f = ratio < 0.3 ? 0.7 : ratio < 0.6 ? 0.8 : 1;
   if (r1 >= 0.3*(p1.km||0) && w.km > 0) f = Math.min(f, 1.15*r1 / w.km);
   f = Math.max(0.6, Math.round(f*20)/20);
-  if (f > 0.95) return;
+  /* v4.28 : recalcule apres chaque synchro (au demarrage, les sorties de la veille ne sont peut-etre pas encore arrivees) */
+  if (f > 0.95){ if (old){ S.adj = S.adj.filter(a => a !== old); save(); ivResync(); } return; }
+  const why = `Reprise : ${fmtN(Math.round(r1+r2))} km courus sur les 2 dernières semaines pour ${fmtN(Math.round(plan2))} prévus`;
+  if (old){ if (old.f !== f || old.why !== why){ old.f = f; old.why = why; save(); ivResync(); } return; }
   const from = todayIso() > w.start ? todayIso() : w.start;
-  S.adj.push({id, from, to:weekEnd(w), f, why:`Reprise : ${fmtN(Math.round(r1+r2))} km courus sur les 2 dernières semaines pour ${fmtN(Math.round(plan2))} prévus`});
+  S.adj.push({id, from, to:weekEnd(w), f, why});
   save(); setTimeout(() => { toast(`Semaine ajustée à ${Math.round(f*100)} % : reprise progressive`); ivResync(); }, 1200);
 }
 
@@ -2666,6 +2879,9 @@ function autoReprise(){
    (80 %, ou 70 % au-dela de 14 jours), quel que soit le moment de la semaine. */
 function autoGap(){
   const t = todayIso(), last = [...S.acts.map(a => a.date), ...ALL.filter(isDone).map(x => x.date)].filter(d => d <= t).sort().pop(); if (!last) return;
+  /* un allegement "trou" devenu faux (sortie arrivee apres coup par la synchro) est retire */
+  const stale = S.adj.filter(a => /^gap-/.test(a.id) && !a.off && a.id.slice(4) < last && a.from <= addDays(last, 7) && a.from > last);
+  if (stale.length){ S.adj = S.adj.filter(a => !stale.includes(a)); save(); ivResync(); }
   const days = Math.round((d8(t) - d8(last)) / 864e5); if (days < 8) return;
   const id = 'gap-'+last; if (S.adj.some(a => a.id===id)) return;
   const f = days >= 14 ? 0.7 : 0.8;
@@ -2676,7 +2892,7 @@ function autoGap(){
 /* ---------------- demarrage ---------------- */
 load();
 applyWeekPrefs();
-try { autoReprise(); autoGap(); } catch(e){ console.warn('reprise', e); }
+try { autoReprise(); autoGap(); jalCheck(); save(); } catch(e){ console.warn('reprise', e); }
 history.replaceState({l:0}, '');
 $('#nav').addEventListener('click', e => { const b=e.target.closest('button[data-tab]'); if (b) go(b.dataset.tab); });
 const qp = new URLSearchParams(location.search).get('page'); if (TABS.some(t=>t[0]===qp)) V.tab = qp;
